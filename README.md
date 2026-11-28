@@ -76,47 +76,50 @@ Simulator errors go to Schemify's log; the table already loaded stays in use.
 
 ## Functions
 
-Two families on the same tables, one per sizing flow. All arguments and results are SI. `dev`
+Three families on the same tables, one per sizing flow. All arguments and results are SI. `dev`
 is a device name from `gmid.chars` (a string), `gm_id` is gm/Id in 1/V, `jd` the current
-density |Id|/W in A/m (1 A/m = 1 µA/µm), `l` the channel length in metres, `id` the drain
-current in amperes, `vds` the drain-source voltage magnitude in volts.
+density |Id|/W in A/m (1 A/m = 1 µA/µm), `gm_w` the transconductance density gm/W in S/m
+(1 S/m = 1 µS/µm), `l` the channel length in metres, `id` the drain current in amperes, `gm`
+the transconductance in siemens, `vds` the drain-source voltage magnitude in volts.
 
-| gm/Id-driven: pick gm/Id | Id/W-driven: pick Id/W | Arity | Result |
-|---|---|---|---|
-| `gmid.vgs(dev, gm_id, l)` | `gmid.vgs_jd(dev, jd, l)` | 3 | \|VGS\| (V) |
-| `gmid.jd(dev, gm_id, l)` | `gmid.gm_id_jd(dev, jd, l)` | 3 | the other key: Id/W (A/m), resp. gm/Id (1/V) |
-| `gmid.w(dev, gm_id, l, id)` | `gmid.w_jd(dev, jd, l, id)` | 4 | width W = id / jd (m) |
-| `gmid.gm(dev, gm_id, l, id)` | `gmid.gm_jd(dev, jd, l, id)` | 4 | gm = gm/Id · id (S) |
-| `gmid.gds(dev, gm_id, l, id)` | `gmid.gds_jd(dev, jd, l, id)` | 4 | gds = gm / gain (S) |
-| `gmid.gain(dev, gm_id, l)` | `gmid.gain_jd(dev, jd, l)` | 3 | intrinsic gain gm/gds (V/V) |
-| `gmid.ft(dev, gm_id, l)` | `gmid.ft_jd(dev, jd, l)` | 3 | transit frequency gm / (2π·Cgg) (Hz) |
-| `gmid.<f>_at(…, vds)` | `gmid.<f>_jd_at(…, vds)` | +1 | each of the above at \|VDS\| = `vds` instead of the nominal VDS |
-| `gmid.l(dev, l)` | | 2 | `l` clamped into the device table's L range (m): the nearest length the PDK offers, e.g. ASAP7's one fixed 21 nm gate |
+| gm/Id-driven: pick gm/Id | Id/W-driven: pick Id/W | gm/W-driven: pick gm/W | Arity | Result |
+|---|---|---|---|---|
+| `gmid.vgs(dev, gm_id, l)` | `gmid.vgs_jd(dev, jd, l)` | `gmid.vgs_gmw(dev, gm_w, l)` | 3 | \|VGS\| (V) |
+| `gmid.jd(dev, gm_id, l)` | `gmid.gm_id_jd(dev, jd, l)` | `gmid.gm_id_gmw(dev, gm_w, l)`, `gmid.jd_gmw(dev, gm_w, l)` | 3 | the other key(s): Id/W (A/m), gm/Id (1/V) |
+| `gmid.w(dev, gm_id, l, id)` | `gmid.w_jd(dev, jd, l, id)` | `gmid.w_gmw(dev, gm_w, l, gm)` | 4 | width W = id / jd, resp. gm / gm_w (m) |
+| `gmid.gm(dev, gm_id, l, id)` | `gmid.gm_jd(dev, jd, l, id)` | `gmid.id_gmw(dev, gm_w, l, gm)` | 4 | gm = gm/Id · id (S), resp. Id = gm / (gm/Id) (A) |
+| `gmid.gds(dev, gm_id, l, id)` | `gmid.gds_jd(dev, jd, l, id)` | `gmid.gds_gmw(dev, gm_w, l, gm)` | 4 | gds = gm / gain (S) |
+| `gmid.gain(dev, gm_id, l)` | `gmid.gain_jd(dev, jd, l)` | `gmid.gain_gmw(dev, gm_w, l)` | 3 | intrinsic gain gm/gds (V/V) |
+| `gmid.ft(dev, gm_id, l)` | `gmid.ft_jd(dev, jd, l)` | `gmid.ft_gmw(dev, gm_w, l)` | 3 | transit frequency gm / (2π·Cgg) (Hz) |
+| `gmid.<f>_at(…, vds)` | `gmid.<f>_jd_at(…, vds)` | `gmid.<f>_gmw_at(…, vds)` | +1 | each of the above at \|VDS\| = `vds` instead of the nominal VDS |
+| `gmid.l(dev, l)` | | | 2 | `l` clamped into the device table's L range (m): the nearest length the PDK offers, e.g. ASAP7's one fixed 21 nm gate |
 
-The `_at` variants (`gmid.vgs_at(dev, gm_id, l, vds)`, …, `gmid.w_jd_at(dev, jd, l, id, vds)`)
+The `_at` variants (`gmid.vgs_at(dev, gm_id, l, vds)`, …, `gmid.w_jd_at(dev, jd, l, id, vds)`,
+`gmid.w_gmw_at(dev, gm_w, l, gm, vds)`)
 take `vds` as their last argument; at the nominal VDS they return exactly what the plain
 function returns. `vds` must lie on the table's VDS axis (0.15 V … VDD for a default
 characterization).
 
 Registry records (`contribute functions`, [plugin ABI](https://github.com/Scouren/Schemify-Plugins/blob/main/docs/spec/plugin-abi.md) §7): `function <name> <fn_id> <arity>` with
-`fn_id = index + 32 × generation`, index in the table order: vgs 0 … ft 6, vgs_at 7 … ft_at 13,
+`fn_id = index + 64 × generation`, index in the table order: vgs 0 … ft 6, vgs_at 7 … ft_at 13,
 l 14, then the Id/W family in the same row order, vgs_jd 15 … ft_jd 21, vgs_jd_at 22 …
-ft_jd_at 28. The generation starts at 0 on `Load` and advances whenever the loaded tables
+ft_jd_at 28, then the gm/W family in its own order (vgs, gm_id, jd, w, id, gds, gain, ft),
+vgs_gmw 29 … ft_gmw 36, vgs_gmw_at 37 … ft_gmw_at 44. The generation starts at 0 on `Load` and advances whenever the loaded tables
 change (a LUT loads or a characterization finishes); the plugin then re-declares the set, so the
 host's registry epoch moves and it re-evaluates every expression that calls `gmid.*` (an
-identical re-declaration would be ignored). `schemify_call` reads `fn_id % 32` (16 before the
-Id/W family; fn_ids are never stored, docs pages call by name).
+identical re-declaration would be ignored). `schemify_call` reads `fn_id % 64` (16 before the
+Id/W family, 32 before the gm/W family; fn_ids are never stored, docs pages call by name).
 
 Errors: every failure is `E_RANGE` (the host reports `X010`): unknown device or no table loaded
 for it, wrong arity or argument type, `l` outside the table's L axis (no extrapolation; a 1e-9
 relative slack absorbs `0.5u` vs `0.5e-6` rounding), `vds` outside the VDS axis (1 nV slack),
-`gm_id` or `jd` not reachable (below), `id ≤ 0`, or a non-finite result. The functions never
+`gm_id`, `jd` or `gm_w` not reachable (below), `id ≤ 0` or `gm ≤ 0`, or a non-finite result. The functions never
 panic, and an answer is only ever a number: no text from the tables, the deck or the kit.
 
 ### Two flows, one table
 
-In both flows W is never chosen: it is the drain current over the current density the bias
-point has. Only the key differs:
+In every flow W is never chosen: it is the drain current over the current density the bias
+point has (or gm over the transconductance density). Only the key differs:
 
 - **gm/Id-driven** (Jespers & Murmann's default): the specs fix gm/Id and L; the table gives
   Id/W, so `W = id / gmid.jd(dev, gm_id, l)`, which is `gmid.w(dev, gm_id, l, id)`.
@@ -125,11 +128,17 @@ point has. Only the key differs:
   `gmid.w_jd(dev, jd, l, id)`, and the table gives gm/Id, VGS, gain and ft at that density.
   This is the flow that still works in weak inversion, where gm/Id flattens towards
   1/(n·UT) and stops placing the device.
+- **gm/W-driven**: the spec fixes gm (a GBW, a noise floor) and the designer fixes the
+  transconductance density gm/W and L; `W = gm / gm_w` directly, which is
+  `gmid.w_gmw(dev, gm_w, l, gm)`, the current it costs is `gmid.id_gmw(dev, gm_w, l, gm)`, and
+  the table gives gm/Id, Id/W, VGS, gain and ft at that density.
 
 Names: the Id/W family is the gm/Id family's names with `_jd` (the key) before the `_at` (the
 VDS argument), arguments in the same order with `jd` in `gm_id`'s place, so a page switches
 flow by renaming the call; the one exception is the key itself, `gmid.jd` ↔ `gmid.gm_id_jd`,
-which are each other's inverse. They stay under `gmid.`, the plugin's own namespace: a separate
+which are each other's inverse. The gm/W family has its own rows (`_gmw` before `_at`): it
+answers both other keys (`gmid.gm_id_gmw`, `gmid.jd_gmw`) and is sized by `gm` rather than `id`
+(`gmid.w_gmw`, `gmid.id_gmw`, `gmid.gds_gmw`). They stay under `gmid.`, the plugin's own namespace: a separate
 `idw.` would be one more namespace for composition (last wins) to collide on.
 
 `Vdsat` is not stored (no simulator reports it uniformly); `2 / gmid.gm_id_jd(dev, jd, l)` is
@@ -139,7 +148,7 @@ and estimating them from the table is a model fit, not a lookup.
 
 ### Query semantics
 
-Every function evaluates one operating point at (gm_id, l) or (jd, l), at `vds` for the `_at`
+Every function evaluates one operating point at (gm_id, l), (jd, l) or (gm_w, l), at `vds` for the `_at`
 variants and at the device's nominal VDS (VDD/2 by default, stored in the LUT) for the others:
 
 1. the two VDS rows bracketing that VDS are blended linearly;
@@ -153,14 +162,24 @@ variants and at the device's nominal VDS (VDD/2 by default, stored in the LUT) f
      rising again in deep subthreshold, which an ESPice LUT can show). Reachable targets form
      `[Id/W at the branch's end, Id/W at VDD]`: on the sky130 nfet at L 0.5 µm,
      1.1e-7 … 211 A/m;
+   - gm/W rises with VGS and can flatten or fall at high VGS (mobility degradation, velocity
+     saturation; the sky130 nfet peaks at 1.65 … 1.775 V on six of its eight rows), so one
+     gm/W can sit on both sides of the peak. The answer is always the low-VGS one: the branch
+     runs down from the peak (the lowest VGS with the row's highest gm/W) while gm/W keeps
+     falling, and ends at cutoff or where leakage makes it rise again. Past the peak the same
+     gm/W costs more current at a lower gm/Id, which no design wants. Reachable targets form
+     `[gm/W at the branch's end, the row's peak]`. A gm/Id point past the peak (gm/Id close to
+     its value at VDD) therefore comes back from the gm/W lookup as its lower-VGS twin, with a
+     higher gm/Id;
 3. inside the bracketing VGS cell, VGS and gm/Id are interpolated linearly and id, gm, gds and
-   Cgg geometrically (exact for the exponential weak-inversion current). Both keys solve for the
-   fraction on this one curve (gm/Id linearly, Id/W in log), so on a grid length each lookup is
-   the exact inverse of the other;
+   Cgg geometrically (exact for the exponential weak-inversion current). Every key solves for the
+   fraction on this one curve (gm/Id linearly, Id/W and gm/W in log), so on a grid length each
+   lookup is the exact inverse of the others (gm/W's on its branch);
 4. the two L rows bracketing `l` are blended in log L, quantities and gm/Id geometrically
    (exact for the power laws jd ∝ 1/L, ft ∝ 1/L²), VGS linearly; a length on the grid uses
-   that row alone. An Id/W key is carried to each row as `jd·l/l_row` first (jd ∝ 1/L at fixed
-   gm/Id), so on a device that obeys that power law both rows give the same gm/Id.
+   that row alone. An Id/W or gm/W key is carried to each row as `key·l/l_row` first (at fixed
+   gm/Id, jd ∝ 1/L and so gm/W = gm/Id · jd ∝ 1/L), so on a device that obeys that power law
+   both rows give the same gm/Id.
 
 Against a synthetic EKV device (closed-form gm, gds, Cgg; `src/synth.rs`) sampled on the
 characterization grid, every gm/Id-keyed function agrees with the exact answer within 2 % (worst
@@ -176,6 +195,13 @@ the twin function, `tests` in `src/lib.rs`):
 | EKV oracle, VDS 0.3 … 1.35 V | 4e-16 | 3.2e-5 |
 | sky130 nfet, every row, gm/Id across its range | 1e-16 | 2.6 % in gm/Id, 1.6 mV in VGS (near the weak-inversion peak, where gm/Id hardly moves with Id/W) |
 | sky130 pfet | 1e-16 | 6 % in gm/Id, 6.4 mV in VGS (across the short-L dip) |
+
+gm/Id → the point's gm/W → `gmid.gm_id_gmw`, and every other quantity of the twin (W and Id
+sized by gm = gm/Id · id): 5.4e-16 on the grid and 1.1e-4 between grid lengths on the EKV
+oracle; 3.9e-16 on every sky130 grid row, for points on the rising side of the gm/W peak (the
+8 of 336 sampled points past it come back as their lower-VGS twin, by the branch rule).
+`gmid.w_gmw` is `gm / gm_w` exactly. The gm/W of a point is the interpolated gm/W table, which
+equals gm/Id · Id/W at grid VGS and within interpolation error between them.
 
 `gmid.w_jd(dev, gmid.jd(dev, g, l), l, id)` equals `gmid.w(dev, g, l, id)` bit for bit
 everywhere. Between grid lengths the two flows blend two different row points, so they agree to
@@ -472,7 +498,9 @@ development build of Schemify: `schemify cmd --trust <project> gmid.reload` logs
   of the committed sky130 samples; for the Id/W family, accuracy against the analytic model
   from weak to strong inversion, the round trip gm/Id → Id/W → gm/Id and twin-function agreement
   on the EKV and sky130 tables (table above), Id/W keys across a gm/Id dip, a branch that ends
-  where the current turns, and its negative space (out of range, cutoff, non-numeric, wrong
+  where the current turns, and its negative space; for the gm/W family, the round trip and twin
+  agreement on EKV (on and off the grid and nominal VDS) and sky130, gm/W keys on a row whose
+  gm/W peaks and falls (rising side answers), a leaky branch end, and the negative space (out of range, cutoff, non-numeric, wrong
   arity, VDS off the axis, free fn_ids); the ESPice config rules, deck text, a recorded ESPice
   `.op`/`.ac` plot pair (`tests/fixtures/espice_op_ac.raw`), and the raw parser's negative
   space (truncation, ASCII, off-grid, unpaired or reordered plots, a header that changes).

@@ -5,7 +5,7 @@
 //! answer equals the native `eval` on the LUT it wrote.
 
 use gmid_lut::lut::Lut;
-use gmid_lut::{FN_STRIDE, JD, Tables, chars, eval};
+use gmid_lut::{FN_STRIDE, GMW, JD, Tables, chars, eval};
 use schemify_abi::{Event, FUEL_DEFAULT, unpack};
 use wasmi::{Caller, Config, Engine, Extern, Linker, Memory, Module, Store, TypedFunc};
 
@@ -205,11 +205,13 @@ fn guest_characterizes_and_answers_calls_within_the_fuel_budget() {
         "/tests/fixtures/schemify/ota/gmid/nfet_01v8.glut"
     );
     let (out, _) = g.done(2, 0, &std::fs::read(sample).unwrap());
+    // Generation 1: `gmid.jd` (index 1) moves to `FN_STRIDE + 1`.
+    let jd_id = FN_STRIDE + 1;
     assert!(
-        out.contains("function gmid.jd 33 3") && out.contains("nsim loaded"),
+        out.contains(&format!("function gmid.jd {jd_id} 3")) && out.contains("nsim loaded"),
         "{out}"
     );
-    let jd: f64 = g.call(33, "\"nsim\" 15 5e-7").unwrap().parse().unwrap();
+    let jd: f64 = g.call(jd_id, "\"nsim\" 15 5e-7").unwrap().parse().unwrap();
     assert!((1.0..10.0).contains(&jd), "sample jd {jd}");
     let (out, _) = g.done(2, 0, b"stale handle");
     assert!(out.is_empty(), "a completed handle is forgotten: {out}");
@@ -252,7 +254,7 @@ fn guest_characterizes_and_answers_calls_within_the_fuel_budget() {
             "{out}"
         );
         assert_eq!(
-            out.contains("function gmid.jd 65 3"),
+            out.contains(&format!("function gmid.jd {} 3", 2 * FN_STRIDE + 1)),
             last,
             "re-declared at generation 2"
         );
@@ -269,7 +271,7 @@ fn guest_characterizes_and_answers_calls_within_the_fuel_budget() {
     let (out, _) = g.done(13, 0, b"");
     assert!(out.contains("nsim: LUT saved"), "{out}");
 
-    let jd = JD as u32;
+    let (jd, gmw) = (JD as u32, GMW as u32);
     for (f, args) in [
         (1, "\"nsim\" 15 5e-7"),
         (2, "\"nsim\" 12 7e-7 2e-5"),
@@ -277,6 +279,9 @@ fn guest_characterizes_and_answers_calls_within_the_fuel_budget() {
         (jd + 1, "\"nsim\" 2.6 5e-7"),
         (jd + 2, "\"nsim\" 2.6 7e-7 2e-5"),
         (jd + 7 + 6, "\"nsim\" 0.3 3e-6 1.2"),
+        (gmw + 1, "\"nsim\" 40 5e-7"),
+        (gmw + 3, "\"nsim\" 40 7e-7 3e-4"),
+        (gmw + 8 + 7, "\"nsim\" 4 3e-6 1.2"),
     ] {
         let want = eval(&t, f, args).unwrap();
         let got: f64 = g.call(f + 2 * FN_STRIDE, args).unwrap().parse().unwrap();
