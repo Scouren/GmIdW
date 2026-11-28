@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gmidw"
+version = "0.2.0"
+description = "gm/Id, Id/W and gm/W transistor sizing from characterized lookup tables"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = []
+
+[project.optional-dependencies]
+characterize = ["sprack"]
+
+[tool.setuptools]
+packages = ["gmidw"]
+package-dir = { gmidw = "python" }
