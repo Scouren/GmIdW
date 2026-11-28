@@ -91,10 +91,17 @@ class Units(unittest.TestCase):
     def test_unsupported_sim_is_sprack_error(self):
         """No simulator list here: SPRack's own refusal comes through unchanged, per device."""
         pdk = mock.Mock(scale=None)
-        for sim in ("ltspice", "spectre", "nosuch"):
+        for sim in ("ltspice", "hspice", "nosuch"):
             (dev, err), = characterize_iter(pdk, [Dev(vdd=0.8)], sim=sim, cache_dir=False)
             self.assertIsInstance(err, sprack.SprackError, sim)
             self.assertIn(sim, str(err))
+
+    def test_spectre_plots_are_joined_in_sweep_order(self):
+        from gmidw.raw import Plot
+        from array import array
+        mk = lambda a: Plot("t", "p", "real", [("dc", "V"), ("x:gm", "S")], 2, [array("d", [0, 1]), array("d", a)])
+        j = _mod._joined([mk([1, 2]), mk([3, 4])])
+        self.assertEqual((j.points, list(j.vector("dc")), list(j.vector("x:gm"))), (4, [0, 1, 0, 1], [1, 2, 3, 4]))
 
     def test_scale(self):
         self.assertEqual(_mod._scale(mock.Mock(scale="1u")), 1e-6)

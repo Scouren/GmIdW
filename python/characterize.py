@@ -18,7 +18,9 @@ import re
 import shutil
 import subprocess
 import tempfile
+from array import array
 from collections.abc import Iterable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 from . import raw
@@ -117,6 +119,8 @@ def _paths(c, dev, sim: str, nl: int) -> list[str]:
     """Each instance's path as `sprack.p` takes it, from the name the simulator's netlist gives it."""
     first = c.device_name(sim, "1")
     out = [first[:-1] + str(n) for n in range(1, nl + 1)]
+    if getattr(dev, "inline", False) and c.pdk.dialect == sim:   # Spectre's inline subckt: the instance is the primitive
+        return out
     if dev.inner:   # a wrapper subcircuit: the primitive inside it
         return [f"{x}.{dev.inner.lower()}" for x in out]
     if dev.kind == "model":
@@ -223,6 +227,20 @@ def _consistent(cols: dict, vgs, vds, nl: int, sim: str) -> tuple[float, float]:
     return g, d
 
 
+def _joined(plots):
+    """One plot from a raw file's plots: Spectre writes one plot per point of an outer sweep, in sweep order."""
+    first = plots[0]
+    if len(plots) == 1:
+        return first
+    if any([v[0] for v in p.variables] != [v[0] for v in first.variables] for p in plots):
+        raise RuntimeError("the raw file's plots hold different variables")
+    cols = [array("d") for _ in first.variables]
+    for p in plots:
+        for c, v in zip(cols, p.values):
+            c.extend(v)
+    return replace(first, points=sum(p.points for p in plots), values=cols)
+
+
 def _run(job, plan: dict, version: str) -> Lut:
     import sprack
     dev, vdd, sg, sim = plan["dev"], plan["vdd"], plan["sign"], plan["sim"]
@@ -235,7 +253,7 @@ def _run(job, plan: dict, version: str) -> Lut:
     try:
         if p.returncode or not out.exists():
             raise _NoOutput(f"{sim} failed")
-        plot = raw.read(out.read_bytes())[0]
+        plot = _joined(raw.read(out.read_bytes()))
         cols = {q: [] for q in _QS}
         for path in plan["paths"]:
             name = lambda q: sprack.vector_name(sprack.p(path, q), sim)

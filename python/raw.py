@@ -91,8 +91,11 @@ def _plot(data: bytes, at: int, k: int) -> tuple[Plot, int]:
         elif key == "variables":
             if nvars is None:
                 raise ValueError(f"plot {k}: Variables before No. Variables")
-            for _ in range(nvars):
-                line, at = _line(data, at)
+            for n in range(nvars):
+                if n == 0 and val:   # Spectre starts the list on the "Variables:" line itself
+                    line = val
+                else:
+                    line, at = _line(data, at)
                 f = line.split()
                 if len(f) < 2:
                     raise ValueError(f"plot {k}: bad variable line {line!r}")
