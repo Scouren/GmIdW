@@ -127,6 +127,14 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(c.vector("v(out)"), [0.5 - 0.5j, 0.25 + 1j])
         self.assertEqual(list(r.vector("A")), [7.0])
 
+    def test_spectre_header(self):
+        """Spectre's -format nutascii (25.1 ISR13): the first variable on the `Variables:` line, one plot per outer sweep point."""
+        t = (b"Title: // t\nPlotname: DC Analysis `sweep1-000_dc1': vg:dc = (0 V -> 1 V)\nFlags: real\nNo. Variables: 2\n"
+             b"No. Points: 2\nVariables:\t0\tdc\tV\n\t\t1\tx1.m1:gm\tS plot=0 grid=0\nValues:\n 0\t0\t1e-3\n 1\t1\t2e-3\n")
+        p, = raw.read(t + t.replace(b"000", b"001"))[:1]
+        self.assertEqual(list(p.vector("dc")), [0.0, 1.0])
+        self.assertEqual(list(p.vector("X1.M1:GM")), [1e-3, 2e-3])
+
     def test_bad(self):
         for bad in (b"", b"  \n", b"Plotname: x\n", b"Flags: real\nNo. Variables: x\n",
                     b"No. Variables: 1\nNo. Points: 1\nVariables:\n\t0\ta\nValues:\n0\tz\n",
