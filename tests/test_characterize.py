@@ -88,6 +88,7 @@ class Units(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "polarity"):
             _mod._plan(pdk, Dev(polarity=""), [1e-7], None, None, 27.0, 72, 12)
 
+    @unittest.skipIf(sprack is None, "needs sprack: the refusal is SPRack's")
     def test_unsupported_sim_is_sprack_error(self):
         """No simulator list here: SPRack's own refusal comes through unchanged, per device."""
         pdk = mock.Mock(scale=None)
