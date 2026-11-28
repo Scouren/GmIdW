@@ -2,10 +2,21 @@
 
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No version has been tagged yet, so
-everything is under Unreleased: the newest work first, then the history by date. Schemify embeds
-this plugin as its built-in `gmid` at one commit of this repository.
+everything is under Unreleased: the newest work first, then the history by date.
 
 ## [Unreleased]
+
+### Simulator-agnostic characterize
+- `characterize(..., sim="ngspice"|"xyce"|"vacask")` through SPRack's dialects; a gm/gds consistency check against the table's own id slope; cgg refused where a simulator lacks it. See README.
+
+### Pure-Python library (2026-11-28)
+- GmIdW is now the `gmidw` Python package (standard library only, Python ≥ 3.10): `Lut` with
+  `point(gm_id= | jd= | gm_w=, l, vds)`, `w(...)`, `clamp_l`, `gm_id_range`, `.glut` v2
+  `load`/`save`; `gmidw.raw.read` for SPICE raw files; `gmidw.build.build` from simulator values.
+- Answers are bit-identical to the Rust plugin on 18,423 golden queries (`tests/golden/`).
+- Removed: the Rust Schemify plugin (wasm guest), the C++ library and `gmid_runner` CLI, the
+  `gmid.chars` config and the simulator-specific netlist generators. Characterization moves to
+  SpiceRack-written testbenches; `examples/characterize_sky130.py` shows the flow today.
 
 ### gm/W sizing (2026-11-27)
 
