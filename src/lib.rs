@@ -4,7 +4,8 @@
 //! `README.md`.
 //!
 //! - [`lut`] — the table, its `.glut` v2 file format, and the one query, keyed by gm/Id
-//!   ([`lut::Lut::point_at`]) or by Id/W ([`lut::Lut::point_jd_at`]);
+//!   ([`lut::Lut::point_at`]), by Id/W ([`lut::Lut::point_jd_at`]) or by gm/W
+//!   ([`lut::Lut::point_gmw_at`]);
 //! - [`chars`] — the `gmid.chars` config, the sweep netlists, `wrdata` and raw-file parsing,
 //!   LUT building;
 //! - this module — the function set ([`FUNCTIONS`], [`eval`]), the loaded tables
@@ -22,7 +23,7 @@ use schemify_abi::{Code, text};
 use lut::Lut;
 
 /// Exported functions as `(name, arity)`; the index is the function's `fn_id` modulo
-/// [`FN_STRIDE`]. Two families on the same tables, one per sizing flow:
+/// [`FN_STRIDE`]. Three families on the same tables, one per sizing flow:
 ///
 /// - rows `0..CLAMP_L`, keyed by gm/Id: device name, gm/Id (1/V), L (m), for the sized ones
 ///   Id (A), and for the `_at` rows (index [`AT`] and up, row `AT + k` is row `k` plus the
@@ -30,10 +31,13 @@ use lut::Lut;
 /// - [`CLAMP_L`], `gmid.l(dev, l)`: `l` clamped into the device table's L range;
 /// - rows [`JD`]`..`, keyed by Id/W: the same seven quantities and their `_at` rows, in the
 ///   same order, named `<f>_jd` / `<f>_jd_at`, with Id/W (A/m) in place of gm/Id. Row `JD + 1`
-///   (`gmid.gm_id_jd`) answers gm/Id: it is the inverse of `gmid.jd`.
+///   (`gmid.gm_id_jd`) answers gm/Id: it is the inverse of `gmid.jd`;
+/// - rows [`GMW`]`..`, keyed by gm/W (S/m), [`GMW_AT`] rows and their `_at` rows, named
+///   `<f>_gmw` / `<f>_gmw_at`: VGS, gm/Id, Id/W, then sized by gm (S) in place of Id: W =
+///   gm / (gm/W), Id = gm / (gm/Id), gds = gm / gain; then gain and ft.
 ///
 /// The rows without VDS answer at the table's nominal VDS (`vdd / 2`).
-pub const FUNCTIONS: [(&str, u8); 29] = [
+pub const FUNCTIONS: [(&str, u8); 45] = [
     ("gmid.vgs", 3),
     ("gmid.jd", 3),
     ("gmid.w", 4),
@@ -63,9 +67,25 @@ pub const FUNCTIONS: [(&str, u8); 29] = [
     ("gmid.gds_jd_at", 5),
     ("gmid.gain_jd_at", 4),
     ("gmid.ft_jd_at", 4),
+    ("gmid.vgs_gmw", 3),
+    ("gmid.gm_id_gmw", 3),
+    ("gmid.jd_gmw", 3),
+    ("gmid.w_gmw", 4),
+    ("gmid.id_gmw", 4),
+    ("gmid.gds_gmw", 4),
+    ("gmid.gain_gmw", 3),
+    ("gmid.ft_gmw", 3),
+    ("gmid.vgs_gmw_at", 4),
+    ("gmid.gm_id_gmw_at", 4),
+    ("gmid.jd_gmw_at", 4),
+    ("gmid.w_gmw_at", 5),
+    ("gmid.id_gmw_at", 5),
+    ("gmid.gds_gmw_at", 5),
+    ("gmid.gain_gmw_at", 4),
+    ("gmid.ft_gmw_at", 4),
 ];
 
-/// Offset of the `_at` rows within a family (see [`FUNCTIONS`]).
+/// Offset of the `_at` rows within the gm/Id and Id/W families (see [`FUNCTIONS`]).
 pub const AT: usize = 7;
 
 /// Index of `gmid.l(dev, l)`: the nearest length the device's table covers, so a design asks
@@ -75,10 +95,19 @@ pub const CLAMP_L: usize = 14;
 /// Index of the first Id/W-keyed function, `gmid.vgs_jd` (see [`FUNCTIONS`]).
 pub const JD: usize = 15;
 
+/// Index of the first gm/W-keyed function, `gmid.vgs_gmw` (see [`FUNCTIONS`]).
+pub const GMW: usize = JD + 2 * AT;
+
+/// Offset of the `_at` rows within the gm/W family (one more row than [`AT`]: it answers
+/// both other keys).
+pub const GMW_AT: usize = 8;
+
 /// `fn_id = index + FN_STRIDE × generation`: the generation moves whenever the loaded tables
 /// change, so the re-declared `functions` set differs and the host recomposes and re-evaluates
 /// (identical re-declarations are ignored, plugin-abi §9).
-pub const FN_STRIDE: u32 = 32;
+pub const FN_STRIDE: u32 = 64;
+
+const _: () = assert!(FUNCTIONS.len() == GMW + 2 * GMW_AT && FUNCTIONS.len() <= FN_STRIDE as usize);
 
 /// The `contribute functions` body for table generation `generation`.
 pub fn functions_text(generation: u32) -> String {
@@ -129,13 +158,14 @@ impl Tables {
 
 /// Evaluates function `fn_id` (see [`FUNCTIONS`]) on line-record `args`, e.g.
 /// `"nfet_01v8" 15 5e-7 2e-5` (`gmid.w`), `"nfet_01v8" 15 5e-7 2e-5 1.2` (`gmid.w_at`) or
-/// `"nfet_01v8" 2.6 5e-7 2e-5` (`gmid.w_jd`). Pure: reads only `tables`.
+/// `"nfet_01v8" 2.6 5e-7 2e-5` (`gmid.w_jd`) or `"nfet_01v8" 4e1 5e-7 3e-4` (`gmid.w_gmw`).
+/// Pure: reads only `tables`.
 ///
 /// # Errors
 ///
 /// `E_RANGE` for an unknown function, wrong arity or argument type, an unknown device, L or
-/// VDS outside the table, an unreachable gm/Id or Id/W, a non-positive Id, or a non-finite
-/// result.
+/// VDS outside the table, an unreachable gm/Id, Id/W or gm/W, a non-positive Id or gm, or a
+/// non-finite result.
 pub fn eval(tables: &Tables, fn_id: u32, args: &str) -> Result<f64, Code> {
     let f = (fn_id % FN_STRIDE) as usize;
     let &(_, arity) = FUNCTIONS.get(f).ok_or(Code::Range)?;
@@ -152,16 +182,23 @@ pub fn eval(tables: &Tables, fn_id: u32, args: &str) -> Result<f64, Code> {
             Err(Code::Range)
         };
     }
-    let by_jd = f >= JD;
-    // Row within the family: 0..AT plain, AT..2·AT with VDS.
-    let k = if by_jd { f - JD } else { f };
-    debug_assert!(k < 2 * AT);
-    let at_vds = k >= AT;
+    // Family (0 gm/Id, 1 Id/W, 2 gm/W) and row within it: 0..rows plain, rows..2·rows with
+    // VDS.
+    let (family, rows, k) = if f >= GMW {
+        (2, GMW_AT, f - GMW)
+    } else if f >= JD {
+        (1, AT, f - JD)
+    } else {
+        (0, AT, f)
+    };
+    debug_assert!(k < 2 * rows);
+    let at_vds = k >= rows;
     let sized = arity - u8::from(at_vds) == 4;
     let mut v = text::values(args);
     let dev = v.need().map_err(|_| Code::Range)?;
     let mut num = || -> Result<f64, Code> { v.need_num::<f64>().map_err(|_| Code::Range) };
     let (key, l) = (num()?, num()?);
+    // Id (A) in the gm/Id and Id/W families, gm (S) in the gm/W family.
     let id = if sized { num()? } else { 1.0 };
     let vds = if at_vds { Some(num()?) } else { None };
     v.end().map_err(|_| Code::Range)?;
@@ -170,23 +207,27 @@ pub fn eval(tables: &Tables, fn_id: u32, args: &str) -> Result<f64, Code> {
     }
     let lut = tables.get(&dev).ok_or(Code::Range)?;
     let vds = vds.unwrap_or(lut.vds_nom);
-    let p = if by_jd {
-        lut.point_jd_at(key, l, vds)
-    } else {
-        lut.point_at(key, l, vds)
+    let p = match family {
+        0 => lut.point_at(key, l, vds),
+        1 => lut.point_jd_at(key, l, vds),
+        _ => lut.point_gmw_at(key, l, vds),
     }
     .map_err(|_| Code::Range)?;
     let gain = p.gm_w / p.gds_w;
-    let x = match k % AT {
-        0 => p.vgs,
-        1 if by_jd => p.gm_id,
-        1 => p.jd,
-        2 => id / p.jd,
-        3 => p.gm_id * id,
-        4 => p.gm_id * id / gain,
-        5 => gain,
-        6 => p.gm_w / (2.0 * std::f64::consts::PI * p.cgg_w),
-        _ => unreachable!("AT is 7"),
+    let ft = p.gm_w / (2.0 * std::f64::consts::PI * p.cgg_w);
+    let x = match (family, k % rows) {
+        (_, 0) => p.vgs,
+        (0, 1) | (2, 2) => p.jd,
+        (_, 1) => p.gm_id,
+        (2, 3) => id / p.gm_w,
+        (2, 4) => id / p.gm_id,
+        (2, 5) => id / gain,
+        (2, 6) | (_, 5) => gain,
+        (2, 7) | (_, 6) => ft,
+        (_, 2) => id / p.jd,
+        (_, 3) => p.gm_id * id,
+        (_, 4) => p.gm_id * id / gain,
+        _ => unreachable!("rows are AT or GMW_AT"),
     };
     if x.is_finite() {
         Ok(x)
@@ -775,7 +816,9 @@ mod tests {
     /// worst 2.6 % in gm/Id (1.6 mV) for the nfet, near its weak-inversion peak where gm/Id
     /// hardly moves with Id/W, and 6 % (6.4 mV) for the pfet across its short-L dip. Inside
     /// that dip the Id/W lookup still answers (Id/W is monotone in VGS), with a gm/Id the gm/Id
-    /// lookup places past the dip instead.
+    /// lookup places past the dip instead. gm/W: on every grid row, a gm/Id point on the rising
+    /// side of the gm/W peak comes back exactly (1e-9); one past the peak comes back as its
+    /// lower-VGS twin with a higher gm/Id (the branch rule).
     #[test]
     fn sky130_flows_agree() {
         let dir = concat!(
@@ -823,6 +866,33 @@ mod tests {
                 "{dev} gm/Id → Id/W → gm/Id: worst {on_worst:.1e} on the L grid, {off_worst:.1e} off it"
             );
         }
+        // gm/W on every grid row: a gm/Id point on the rising side of the row's gm/W peak
+        // comes back exactly; one past the peak (high VGS) comes back as its lower-VGS twin.
+        for dev in ["nfet_01v8", "pfet_01v8"] {
+            let lut = t.get(dev).unwrap();
+            let (mut worst, mut twins) = (0.0f64, 0);
+            for (li, &l) in lut.l.iter().enumerate() {
+                let (lo, hi) = lut.gm_id_range(li);
+                // Both ends of the range included, exactly (the bottom grid VGS is a branch end).
+                for k in 0..=20 {
+                    let f = f64::from(k) / 20.0;
+                    let g = lo * (1.0 - f) + hi * f;
+                    let p = lut.point(g, l).unwrap();
+                    let back = lut.point_gmw(p.gm_w, l).unwrap();
+                    if back.vgs < p.vgs - 1e-12 {
+                        twins += 1;
+                        assert!(back.gm_id > g, "{dev} l={l} g={g}: twin {back:?}");
+                        continue;
+                    }
+                    worst = worst.max(rel(back.gm_id, g));
+                    assert!(rel(back.gm_id, g) < 1e-9, "{dev} l={l} g={g}: {back:?}");
+                    assert!((back.vgs - p.vgs).abs() < 1e-12, "{dev} l={l} g={g}");
+                }
+            }
+            eprintln!(
+                "{dev} gm/Id → gm/W → gm/Id on the L grid: worst {worst:.1e}, {twins} past the peak"
+            );
+        }
         // The pfet at L 0.15 µm: gm/Id peaks locally at ≈ 15 in moderate inversion, dips, and
         // rises again in weak inversion. Every Id/W between the strong and weak sides answers,
         // VGS falling as Id/W falls; the gm/Id read inside the dip is below the local peak.
@@ -851,9 +921,11 @@ mod tests {
             functions_text(0).lines().next(),
             Some("function gmid.vgs 0 3")
         );
-        assert!(functions_text(2).contains("function gmid.ft 70 3\n"));
-        assert!(functions_text(2).contains("function gmid.w_at 73 5\n"));
-        assert!(functions_text(2).contains("function gmid.gm_id_jd 80 3\n"));
+        assert!(functions_text(2).contains("function gmid.ft 134 3\n"));
+        assert!(functions_text(2).contains("function gmid.w_at 137 5\n"));
+        assert!(functions_text(2).contains("function gmid.gm_id_jd 144 3\n"));
+        assert!(functions_text(2).contains("function gmid.vgs_gmw 157 3\n"));
+        assert!(functions_text(2).contains("function gmid.ft_gmw_at 172 4\n"));
         assert_eq!(functions_text(0).lines().count(), FUNCTIONS.len());
         for (k, (name, arity)) in FUNCTIONS[AT..CLAMP_L].iter().enumerate() {
             assert_eq!(*name, format!("{}_at", FUNCTIONS[k].0));
@@ -865,7 +937,7 @@ mod tests {
         }
         // The Id/W family: the same rows in the same order, `_jd` before `_at`, the key swapped
         // in row 1 (`gmid.jd` answers Id/W, `gmid.gm_id_jd` gm/Id).
-        assert_eq!(FUNCTIONS.len(), JD + 2 * AT);
+        assert_eq!(GMW, JD + 2 * AT);
         for k in 0..2 * AT {
             let (gm_name, gm_arity) = FUNCTIONS[k];
             let (name, arity) = FUNCTIONS[JD + k];
@@ -874,6 +946,16 @@ mod tests {
             let at = if k >= AT { "_at" } else { "" };
             assert_eq!(name, format!("{base}_jd{at}"));
             assert_eq!(arity, gm_arity, "{name}");
+        }
+        // The gm/W family: its own row order, `_gmw` before `_at`, one more argument at `_at`.
+        let rows = ["vgs", "gm_id", "jd", "w", "id", "gds", "gain", "ft"];
+        assert_eq!(FUNCTIONS.len(), GMW + 2 * GMW_AT);
+        for k in 0..2 * GMW_AT {
+            let (name, arity) = FUNCTIONS[GMW + k];
+            let at = if k >= GMW_AT { "_at" } else { "" };
+            assert_eq!(name, format!("gmid.{}_gmw{at}", rows[k % GMW_AT]));
+            let sized = (3..6).contains(&(k % GMW_AT));
+            assert_eq!(arity, 3 + u8::from(sized) + u8::from(k >= GMW_AT), "{name}");
         }
         assert!(FUNCTIONS.len() as u32 <= FN_STRIDE);
     }
@@ -989,8 +1071,87 @@ mod tests {
             assert_eq!(call(&t, f, args), Err(Code::Range), "{f}({args})");
         }
         assert!(call(&t, "gmid.gm_id_jd", "\"nsynth\" 1 1e-6").is_ok());
-        for free in JD as u32 + 2 * AT as u32..FN_STRIDE {
+        for free in FUNCTIONS.len() as u32..FN_STRIDE {
             assert_eq!(eval(&t, free, "\"nsynth\" 1 1e-6"), Err(Code::Range));
         }
+    }
+
+    /// Every gm/Id-keyed function and its gm/W twin name each other's operating point: for
+    /// (L, gm/Id) on and off the L grid and VDS on and off nominal, the point's gm/W gives
+    /// `gmid.gm_id_gmw(gm_w, l) = g`, `gmid.jd_gmw = gmid.jd`, and every other quantity of the
+    /// twin equals the original (sized by gm = g · id, so W and Id come back). On a grid length
+    /// exact to rounding (1e-9); off it within 0.2 % on this model.
+    #[test]
+    fn gmw_functions_invert_the_gm_id_functions() {
+        let (_, t) = tables();
+        let lut = t.luts[0].clone();
+        let ls = lut.l.clone();
+        let mut off: Vec<f64> = ls.windows(2).map(|w| (w[0] * w[1]).sqrt()).collect();
+        off.extend(ls.windows(2).map(|w| 0.8 * w[0] + 0.2 * w[1]));
+        let (mut on_worst, mut off_worst) = (0.0f64, 0.0f64);
+        let id = 2e-5;
+        for (lengths, tol, worst) in [(&ls, 1e-9, &mut on_worst), (&off, 2e-3, &mut off_worst)] {
+            for &l in lengths {
+                for g in [3.0, 6.0, 10.0, 15.0, 20.0, 25.0, 28.0] {
+                    for vds in [None, Some(0.3), Some(0.9), Some(1.35)] {
+                        let at = if vds.is_some() { "_at" } else { "" };
+                        let tail = vds.map_or(String::new(), |v| format!(" {v}"));
+                        let q = |f: &str, key: f64, sized: Option<f64>| {
+                            let sized = sized.map_or(String::new(), |s| format!(" {s}"));
+                            let args = format!("\"nsynth\" {key} {l}{sized}{tail}");
+                            call(&t, &format!("gmid.{f}{at}"), &args).unwrap()
+                        };
+                        let gm_w = lut.point_at(g, l, vds.unwrap_or(lut.vds_nom)).unwrap().gm_w;
+                        let gm = g * id;
+                        for (a, b) in [
+                            (g, q("gm_id_gmw", gm_w, None)),
+                            (q("vgs", g, None), q("vgs_gmw", gm_w, None)),
+                            (q("jd", g, None), q("jd_gmw", gm_w, None)),
+                            (gm / gm_w, q("w_gmw", gm_w, Some(gm))),
+                            (id, q("id_gmw", gm_w, Some(gm))),
+                            (q("gds", g, Some(id)), q("gds_gmw", gm_w, Some(gm))),
+                            (q("gain", g, None), q("gain_gmw", gm_w, None)),
+                            (q("ft", g, None), q("ft_gmw", gm_w, None)),
+                        ] {
+                            *worst = worst.max(rel(b, a));
+                            assert!(rel(b, a) < tol, "l={l} g={g} {vds:?}: {b} vs {a}");
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "gm/Id → gm/W → gm/Id: worst {on_worst:.1e} on the L grid, {off_worst:.1e} off it"
+        );
+    }
+
+    #[test]
+    fn bad_gmw_calls_are_range_errors() {
+        let (_, t) = tables();
+        let l = t.luts[0].l[0];
+        let peak = f64::from(t.luts[0].gm_w.iter().fold(0.0f32, |a, &b| a.max(b)));
+        for (f, args) in [
+            ("gmid.gm_id_gmw", "\"nope\" 10 1e-6".to_owned()),
+            ("gmid.gm_id_gmw", "\"nsynth\" 10 1e-9".to_owned()),
+            ("gmid.gm_id_gmw", "\"nsynth\" 10 1e-3".to_owned()),
+            ("gmid.gm_id_gmw", format!("\"nsynth\" {} {l}", 2.0 * peak)),
+            ("gmid.gm_id_gmw", "\"nsynth\" 1e-12 1e-6".to_owned()),
+            ("gmid.gm_id_gmw", "\"nsynth\" 0 1e-6".to_owned()),
+            ("gmid.gm_id_gmw", "\"nsynth\" -1 1e-6".to_owned()),
+            ("gmid.gm_id_gmw", "\"nsynth\" nan 1e-6".to_owned()),
+            ("gmid.gm_id_gmw", "\"nsynth\" 10".to_owned()),
+            ("gmid.gm_id_gmw", "\"nsynth\" 10 1e-6 2e-5".to_owned()),
+            ("gmid.w_gmw", "\"nsynth\" 10 1e-6".to_owned()),
+            ("gmid.w_gmw", "\"nsynth\" 10 1e-6 0".to_owned()),
+            ("gmid.id_gmw", "\"nsynth\" 10 1e-6 -3e-4".to_owned()),
+            ("gmid.gm_id_gmw_at", "\"nsynth\" 10 1e-6".to_owned()),
+            ("gmid.gm_id_gmw_at", "\"nsynth\" 10 1e-6 1.9".to_owned()),
+            ("gmid.gm_id_gmw_at", "\"nsynth\" 10 1e-6 0.1".to_owned()),
+            ("gmid.w_gmw_at", "\"nsynth\" 10 1e-6 3e-4".to_owned()),
+        ] {
+            assert_eq!(call(&t, f, &args), Err(Code::Range), "{f}({args})");
+        }
+        assert!(call(&t, "gmid.gm_id_gmw", "\"nsynth\" 10 1e-6").is_ok());
+        assert!(call(&t, "gmid.w_gmw_at", "\"nsynth\" 10 1e-6 3e-4 0.9").is_ok());
     }
 }

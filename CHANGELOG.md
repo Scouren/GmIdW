@@ -7,6 +7,27 @@ this plugin as its built-in `gmid` at one commit of this repository.
 
 ## [Unreleased]
 
+### gm/W sizing (2026-11-27)
+
+#### Added
+
+- gm/W-driven sizing: a third function family keyed by transconductance density gm/W (S/m):
+  `gmid.vgs_gmw`, `gmid.gm_id_gmw`, `gmid.jd_gmw` (`(dev, gm_w, l)`), `gmid.w_gmw` (W = gm /
+  gm_w), `gmid.id_gmw` (Id = gm / (gm/Id)), `gmid.gds_gmw` (`(dev, gm_w, l, gm)`),
+  `gmid.gain_gmw`, `gmid.ft_gmw`, and their `_gmw_at` variants with |VDS| last.
+- `Lut::point_gmw` / `Lut::point_gmw_at`; `Miss::GmW`. Branch rule: the low-VGS answer, on the
+  rising branch that ends at the row's gm/W peak (past it the same gm/W costs more current);
+  the branch ends at cutoff or where leakage makes gm/W rise again. The cell fraction is solved
+  in log gm/W; between L rows the key is carried as `gm_w·l/l_row` (gm/W ∝ 1/L at fixed gm/Id).
+  Round trip through the gm/Id family: 5.4e-16 on the grid, 1.1e-4 off it (EKV); 3.9e-16 on
+  the sky130 rows.
+
+#### Changed
+
+- `FN_STRIDE` 32 → 64 (45 functions). fn_ids from generation 1 on change; they are never stored.
+- Geometric interpolation returns its far end exactly at `t = 1` (it could miss by an ulp, which
+  put a gm/Id point at the bottom grid VGS just outside the gm/W branch).
+
 ### Documentation (2026-11-14)
 
 - README: a plain description and example up front; Install covers the built-in copy (store

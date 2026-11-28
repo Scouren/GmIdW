@@ -1,12 +1,14 @@
 //! gm/Id lookup tables: per-width device quantities on an (L, VDS, VGS) grid, their `.glut`
 //! v2 binary form, and the one query every exported function is built on ([`Lut::point_at`],
-//! keyed by gm/Id, and its inverse [`Lut::point_jd_at`], keyed by Id/W).
+//! keyed by gm/Id, and its inverses [`Lut::point_jd_at`], keyed by Id/W, and
+//! [`Lut::point_gmw_at`], keyed by gm/W).
 //!
 //! Data design:
 //! 1. In: `.glut` bytes or a characterization grid. Out: [`Lut`] (SoA), then one [`Point`] per
 //!    query (gm/Id, L, VDS).
-//!    The query is keyed by gm/Id ([`Lut::point_at`]) or by Id/W ([`Lut::point_jd_at`]); both
-//!    walk the same interpolated curve, so one is the inverse of the other.
+//!    The query is keyed by gm/Id ([`Lut::point_at`]), Id/W ([`Lut::point_jd_at`]) or gm/W
+//!    ([`Lut::point_gmw_at`]); all three walk the same interpolated curve, so on a grid length
+//!    each is the inverse of the others.
 //! 2. How many: a few devices per project ([`DEVICES_MAX`]); ≤ [`CELLS_MAX`] grid cells each.
 //! 3. Widths: axes `f64` (they are compared against user values), cells `f32` (7 significant
 //!    digits is beyond any model's accuracy and halves the file), axis lengths `u16` in the file
@@ -107,6 +109,9 @@ pub enum Miss {
     /// Id/W is not finite or not reachable at that L: above the value at the highest VGS, or
     /// below where the current stops falling with VGS (cutoff, or leakage that rises again).
     Jd,
+    /// gm/W is not finite or not reachable at that L: above the row's peak, or below where
+    /// gm/W stops falling as VGS falls from that peak (cutoff, or leakage).
+    GmW,
 }
 
 /// Which quantity a query fixes.
@@ -116,6 +121,8 @@ enum Key {
     GmId,
     /// Id/W (A/m).
     Jd,
+    /// gm/W (S/m).
+    GmW,
 }
 
 impl Lut {
@@ -242,7 +249,44 @@ impl Lut {
         self.lookup(Key::Jd, jd, l, vds)
     }
 
-    /// [`Lut::point_at`] or [`Lut::point_jd_at`]: the point where `key` equals `x`. The key
+    /// The operating point where gm/W equals `gm_w` (S/m) at length `l` (m), at the nominal
+    /// VDS; [`Lut::point_gmw_at`] with that VDS.
+    ///
+    /// # Errors
+    ///
+    /// As [`Lut::point_gmw_at`]; never [`Miss::Vds`] on a checked table.
+    pub fn point_gmw(&self, gm_w: f64, l: f64) -> Result<Point, Miss> {
+        self.point_gmw_at(gm_w, l, self.vds_nom)
+    }
+
+    /// The operating point where gm/W equals `gm_w` (S/m) at length `l` (m) and |VDS| `vds`
+    /// (V): the inverse of [`Lut::point_at`]'s `gm_w`.
+    ///
+    /// Branch rule: gm/W rises with VGS, then can flatten or fall at high VGS (mobility
+    /// degradation, velocity saturation), so one gm/W can sit on both sides of the row's peak.
+    /// The answer is always the low-VGS one, on the rising branch that ends at the peak (the
+    /// lowest VGS with the row's highest gm/W): past the peak the same gm/W costs more current
+    /// and gives a lower gm/Id. That branch runs down from the peak while gm/W keeps falling
+    /// and ends at cutoff or where leakage makes it rise again, so reachable targets per L row
+    /// are `[gm/W at the branch's end, the peak]`, each with one answer.
+    ///
+    /// Inside the bracketing VGS cell the fraction is solved in log gm/W (gm is interpolated
+    /// geometrically), on the curve the gm/Id query walks. Between L rows each row is looked
+    /// up at `gm_w·l/l_row` (at fixed gm/Id gm/W = gm/Id · Id/W ∝ 1/L, the power law the gm/Id
+    /// blend is exact for), then blended as there.
+    ///
+    /// # Errors
+    ///
+    /// [`Miss::L`] and [`Miss::Vds`] as [`Lut::point_at`]; [`Miss::GmW`] when `gm_w` is not
+    /// reachable at that L.
+    ///
+    /// Cost: O(VGS points) for each of ≤ 2 L rows.
+    pub fn point_gmw_at(&self, gm_w: f64, l: f64, vds: f64) -> Result<Point, Miss> {
+        self.lookup(Key::GmW, gm_w, l, vds)
+    }
+
+    /// [`Lut::point_at`], [`Lut::point_jd_at`] or [`Lut::point_gmw_at`]: the point where `key`
+    /// equals `x`. The key
     /// field of the answer is `x` itself, so the sized functions use the caller's value bit
     /// for bit.
     fn lookup(&self, key: Key, x: f64, l: f64, vds: f64) -> Result<Point, Miss> {
@@ -251,6 +295,7 @@ impl Lut {
             return Err(match key {
                 Key::GmId => Miss::GmId,
                 Key::Jd => Miss::Jd,
+                Key::GmW => Miss::GmW,
             });
         }
         if !(l.is_finite() && l > 0.0) {
@@ -263,13 +308,16 @@ impl Lut {
         }
         let l = l.clamp(first, last);
         let i1 = self.l.partition_point(|&v| v < l);
-        // Off the grid an Id/W key is carried to each row as `x·l/l_row`: at fixed gm/Id
-        // Id/W ∝ 1/L, the power law the blend below is exact for, so on such a device both
-        // rows land on the same gm/Id and the blend gives `x` back.
-        let row = |li: usize, scaled: bool| match key {
-            Key::GmId => self.row_point(li, x, d),
-            Key::Jd if scaled => self.row_point_jd(li, x * l / self.l[li], d),
-            Key::Jd => self.row_point_jd(li, x, d),
+        // Off the grid an Id/W or gm/W key is carried to each row as `x·l/l_row`: at fixed
+        // gm/Id both are ∝ 1/L, the power law the blend below is exact for, so on such a device
+        // both rows land on the same gm/Id and the blend gives `x` back.
+        let row = |li: usize, scaled: bool| {
+            let x = if scaled { x * l / self.l[li] } else { x };
+            match key {
+                Key::GmId => self.row_point(li, x, d),
+                Key::Jd => self.row_point_jd(li, x, d),
+                Key::GmW => self.row_point_gmw(li, x, d),
+            }
         };
         // On a grid length (within rounding) the row answers alone.
         let mut p = if i1 == 0 || 1.0 - l / self.l[i1] < 1e-9 {
@@ -278,7 +326,8 @@ impl Lut {
             row(i1 - 1, false)?
         } else {
             let i0 = i1 - 1;
-            let (p0, p1) = (row(i0, true)?, row(i1, true)?);
+            let scaled = key != Key::GmId;
+            let (p0, p1) = (row(i0, scaled)?, row(i1, scaled)?);
             let t = (l / self.l[i0]).ln() / (self.l[i1] / self.l[i0]).ln();
             debug_assert!((0.0..=1.0).contains(&t));
             Point {
@@ -293,6 +342,7 @@ impl Lut {
         match key {
             Key::GmId => p.gm_id = x,
             Key::Jd => p.jd = x,
+            Key::GmW => p.gm_w = x,
         }
         Ok(p)
     }
@@ -384,6 +434,42 @@ impl Lut {
             hi = lo;
         }
         Err(Miss::Jd)
+    }
+
+    /// [`Lut::point_gmw_at`] for one L row and VDS bracket `d`.
+    fn row_point_gmw(&self, li: usize, target: f64, d: (usize, usize, f64)) -> Result<Point, Miss> {
+        let ng = self.vgs.len();
+        assert!(li < self.l.len() && ng >= 2);
+        // The peak: the lowest VGS with the highest gm/W above cutoff, scanning down from the
+        // strong-inversion end as the other keys do (cutoff ends the row).
+        let (mut peak, mut peak_v) = (ng, 0.0);
+        for g in (0..ng).rev() {
+            let q = self.quantities(li, d, g);
+            if gm_id_of(&q) <= 0.0 {
+                break;
+            }
+            if q[1] >= peak_v {
+                (peak, peak_v) = (g, q[1]);
+            }
+        }
+        if peak == ng || peak == 0 || target > peak_v {
+            return Err(Miss::GmW);
+        }
+        // Down from the peak while gm/W keeps falling; every value passed is above `target`.
+        let mut hi = self.quantities(li, d, peak);
+        for g in (0..peak).rev() {
+            let lo = self.quantities(li, d, g);
+            if gm_id_of(&lo) <= 0.0 || lo[1] >= hi[1] {
+                break;
+            }
+            if target >= lo[1] {
+                // Inverts `gm_w = geo(hi, lo, t)`; 0 ≤ t ≤ 1 because lo < target ≤ hi.
+                let t = (target / hi[1]).ln() / (lo[1] / hi[1]).ln();
+                return Ok(self.cell_point(g, &hi, &lo, t));
+            }
+            hi = lo;
+        }
+        Err(Miss::GmW)
     }
 
     /// The point a fraction `t` of the way from VGS point `g + 1` (`hi`) down to `g` (`lo`):
@@ -616,8 +702,12 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
 }
 
 /// Geometric interpolation for positive quantities; falls back to linear when a sign is off.
+/// `t = 1` gives `b` exactly (`a·(b/a)` can miss it by an ulp, which would put a point read at
+/// a grid VGS just outside the branch another key's lookup accepts).
 fn geo(a: f64, b: f64, t: f64) -> f64 {
-    if a > 0.0 && b > 0.0 {
+    if t == 1.0 {
+        b
+    } else if a > 0.0 && b > 0.0 {
         a * (b / a).powf(t)
     } else {
         lerp(a, b, t)
@@ -815,6 +905,90 @@ mod tests {
         // A constant current (no slope) has no branch below the top.
         let flat = row_lut(&[1.0; 11], &[5.0; 11]);
         assert_eq!(flat.point_jd(0.5, 1e-6), Err(Miss::Jd));
+    }
+
+    /// gm/W keys on a row whose gm/W peaks at 0.8 V and falls above it (mobility degradation):
+    /// every gm/W answers once, on the rising side of the peak, even where the falling side
+    /// repeats it; the peak itself answers at 0.8 V; a gm/Id answer on the rising side maps
+    /// back to the same point, one past the peak to the rising side's twin. gm/W is
+    /// interpolated in log space, so a decade cell halves at √10. Below the branch's end
+    /// (cutoff, or leakage rising again) gm/W misses.
+    #[test]
+    fn gmw_keys_answer_once_on_the_rising_side_of_the_peak() {
+        let gm: Vec<f32> = (0..9)
+            .map(|k| 10f32.powi(k - 8))
+            .chain([0.5, 0.3])
+            .collect();
+        let gm_id = [
+            25.0f32, 25.0, 25.0, 24.0, 22.0, 20.0, 15.0, 10.0, 6.0, 2.0, 1.0,
+        ];
+        let id: Vec<f32> = gm.iter().zip(&gm_id).map(|(g, r)| g / r).collect();
+        let lut = row_lut(&id, &gm_id);
+        assert_eq!(lut.check(), Ok(()));
+        let vgs = |x: f64| lut.point_gmw(x, 1e-6).map(|p| p.vgs);
+        assert!(
+            (vgs(10f64.powf(-4.5)).unwrap() - 0.35).abs() < 1e-6,
+            "half way in log"
+        );
+        assert_eq!(vgs(f64::from(gm[8])), Ok(0.8), "the peak");
+        // 0.4 is on both sides (0.9 … 1.0 V repeats it): the rising side answers.
+        let v = vgs(0.4).unwrap();
+        assert!(v > 0.7 && v < 0.8, "{v}");
+        let ts: Vec<f64> = (0..=80)
+            .map(|k| 1e-8 * 10f64.powf(f64::from(k) / 10.0))
+            .collect();
+        for w in ts.windows(2) {
+            assert!(vgs(w[1]).unwrap() > vgs(w[0]).unwrap(), "{w:?}");
+        }
+        for g in [6.0, 6.5, 12.0, 21.0, 24.5] {
+            let fwd = lut.point(g, 1e-6).unwrap();
+            let back = lut.point_gmw(fwd.gm_w, 1e-6).unwrap();
+            assert!((back.gm_id - g).abs() < 1e-9 * g, "{g}: {}", back.gm_id);
+            assert!((back.vgs - fwd.vgs).abs() < 1e-12, "{g}");
+        }
+        let past = lut.point(1.5, 1e-6).unwrap();
+        let twin = lut.point_gmw(past.gm_w, 1e-6).unwrap();
+        assert!(twin.vgs < 0.8 && twin.gm_id > 6.0, "{twin:?}");
+        assert_eq!(vgs(1.01), Err(Miss::GmW), "above the peak");
+        assert_eq!(vgs(f64::from(gm[0])), Ok(0.0), "the branch's end");
+        assert_eq!(vgs(0.99 * f64::from(gm[0])), Err(Miss::GmW), "below it");
+        // Leakage: gm/W turns at 0.2 V, so below that value nothing answers.
+        let leak = [
+            3e-9f32, 2e-9, 1e-9, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1,
+        ];
+        let leaky = row_lut(&leak, &[20.0; 11]);
+        let turn = f64::from(leaky.gm_w[2]);
+        assert_eq!(leaky.point_gmw(turn, 1e-6).map(|p| p.vgs), Ok(0.2));
+        assert_eq!(leaky.point_gmw(0.5 * turn, 1e-6), Err(Miss::GmW));
+        // A constant gm/W: the peak is the lowest VGS, so there is no rising branch.
+        assert_eq!(
+            row_lut(&[1.0; 11], &[5.0; 11]).point_gmw(5.0, 1e-6),
+            Err(Miss::GmW)
+        );
+    }
+
+    #[test]
+    fn out_of_range_gmw_queries_miss() {
+        let lut = synth::lut(&Ekv::default(), "nsynth");
+        let (lo, hi) = (lut.l[0], lut.l[lut.l.len() - 1]);
+        assert_eq!(lut.point_gmw(40.0, lo * 0.9), Err(Miss::L));
+        assert_eq!(lut.point_gmw(40.0, hi * 1.1), Err(Miss::L));
+        assert_eq!(lut.point_gmw(40.0, f64::NAN), Err(Miss::L));
+        assert_eq!(lut.point_gmw_at(40.0, lo, 1.9), Err(Miss::Vds));
+        for x in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e7, 1e-12] {
+            assert_eq!(lut.point_gmw(x, lo), Err(Miss::GmW), "{x}");
+        }
+        assert!(
+            lut.point_gmw(40.0, lo * (1.0 + 1e-12)).is_ok(),
+            "edge slack"
+        );
+        for l in [lo, (lut.l[0] * lut.l[1]).sqrt()] {
+            assert_eq!(
+                lut.point_gmw(40.0, l).unwrap().gm_w,
+                40.0,
+                "the key bit for bit"
+            );
+        }
     }
 
     #[test]
