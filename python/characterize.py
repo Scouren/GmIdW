@@ -149,7 +149,7 @@ def _deck(pdk, plan: dict, sim: str, work, names=_NAMES, ops: bool = False):
         c.dc("Vg", 0, sg * vdd, sg * vdd / plan["vgs_steps"],
              src2="Vd", start2=sg * vdd / plan["vds_steps"], stop2=sg * vdd, step2=sg * vdd / plan["vds_steps"])
     paths = _paths(c, dev, sim, len(plan["lengths"]))
-    plan["paths"] = paths
+    plan["paths"], plan["circuit"] = paths, c
     if not ops:
         c.save(*(sprack.p(x, q) for x in paths for q in names))
     return c.job(sim, work), c, paths
@@ -256,7 +256,7 @@ def _run(job, plan: dict, version: str) -> Lut:
         plot = _joined(raw.read(out.read_bytes()))
         cols = {q: [] for q in _QS}
         for path in plan["paths"]:
-            name = lambda q: sprack.vector_name(sprack.p(path, q), sim)
+            name = lambda q: plan["circuit"].vector_name(sprack.p(path, q), sim)
             cols["id"] += _drain(plot, [name(q) for q in _DRAIN if q in plan["names"]])
             for q in _QS[1:]:
                 if cols["cgg"] is None and q == "cgg":
