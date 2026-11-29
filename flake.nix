@@ -23,8 +23,9 @@
         packages.default = gmidw;
         checks.default = gmidw;
         devShells.default = pkgs.mkShell {
+          # No PYTHONPATH: python/ is the package itself; a checkout imports it through
+          # tests/_src.py, as cktImg's and SPRack's do through tools/_src.py.
           packages = [ pkgs.python3 pkgs.ngspice ];
-          shellHook = ''export PYTHONPATH="$PWD/python''${PYTHONPATH:+:$PYTHONPATH}"'';
         };
       });
 }
