@@ -12,8 +12,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-# SPRack: installed, $SPRACK_PYTHON, or a SpiceRack checkout beside this one
-sys.path.append(os.environ.get("SPRACK_PYTHON") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "SpiceRack", "python"))
+# SPRack: installed, $SPRACK_PYTHON (a directory holding sprack/), or a SPRack checkout beside
+# this one after `zig build py` (its zig-out/python/; its python/ is the package itself)
+_beside = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..")
+sys.path += [os.environ["SPRACK_PYTHON"]] if os.environ.get("SPRACK_PYTHON") else [
+    os.path.join(_beside, d, "zig-out", "python") for d in ("SpiceRack", "sprack")]
 try:
     import sprack
 except Exception:  # missing or not built
