@@ -329,3 +329,13 @@ The tests that run ngspice skip themselves when ngspice or `~/.volare/sky130A` i
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Schemify plugin
+
+`schemify/` is a Schemify plugin package: Schemify starts `plugin.py` as a child process and
+talks to it in lines of JSON; `gmidw.Library` answers. A project lists its devices in
+`gmid.chars` (`device <name>`, `lut <file>`, and for `characterize` `pdk <kit>` and `cell <key>`).
+The tools are `gmid.lookup`, `idw.lookup` and `gmw.lookup` (an operating point at a gm/Id, an
+Id/W or a gm/W, at an L and optional |VDS|), `gmid.size` and `gmid.characterize`. Expressions call
+`gmid.w("nmos", 12, 0.5u, 10u)` and the other functions listed in `python/library.py`. Tests:
+`tests/test_library.py` and `tests/test_plugin.py`.

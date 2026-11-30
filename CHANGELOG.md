@@ -6,6 +6,15 @@ everything is under Unreleased: the newest work first, then the history by date.
 
 ## [Unreleased]
 
+### Schemify plugin
+- `schemify/` is the Schemify plugin package (`runtime process`: `schemify.project`, `tools.records`,
+  `plugin.py`, a thin shim over the process-plugin protocol). Its tools are `gmid.lookup` (key
+  gm/Id), `idw.lookup` (key Id/W), `gmw.lookup` (key gm/W), `gmid.size` and `gmid.characterize`;
+  the expression functions are `gmid.w`, `jd`, `vgs`, `gm`, `gds`, `gain`, `ft`, `l`, their `_at`
+  forms and the `_jd` and `_gmw` families. Kit files a characterization opens are reported in `reads`.
+- `gmidw.Library` holds the logic: a project's `gmid.chars` devices, the functions and tools.
+  `Lut.at(key, x, l=, vds=)` is `point()` with the key named by a string.
+
 ### Simulator-agnostic characterize
 - `characterize(..., sim="ngspice"|"xyce"|"vacask")` through SPRack's dialects; a gm/gds consistency check against the table's own id slope; cgg refused where a simulator lacks it. See README.
 
