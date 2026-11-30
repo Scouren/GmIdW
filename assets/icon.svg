@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<title>GmIdW</title>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#1A2942"/><stop offset="1" stop-color="#0B1322"/>
+  </linearGradient>
+  <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="128.0" cy="117.76" r="158.72">
+    <stop offset="0" stop-color="#7CE38B" stop-opacity="0.26"/>
+    <stop offset="1" stop-color="#7CE38B" stop-opacity="0"/>
+  </radialGradient>
+  <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+    <circle cx="8" cy="8" r="1.15" fill="#FFFFFF" fill-opacity="0.075"/>
+  </pattern>
+  <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="10" height="10" fill="#7CE38B" fill-opacity="0.16"/>
+    <line x1="0" y1="0" x2="0" y2="10" stroke="#7CE38B" stroke-width="3.2" stroke-opacity="0.75"/>
+  </pattern>
+</defs>
+<rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+<rect x="8" y="8" width="240" height="240" rx="52" fill="url(#dots)"/>
+<rect x="8" y="8" width="240" height="240" rx="52" fill="url(#glow)"/>
+<rect x="9.5" y="9.5" width="237" height="237" rx="50.5" fill="none" stroke="#7CE38B" stroke-opacity="0.45" stroke-width="3"/>
+<path d="M62 52 V200 H214" fill="none" stroke="#8FA3BD" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M56 62 L62 52 L68 62 M204 194 L214 200 L204 206" fill="none" stroke="#8FA3BD" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M70 92 C 100 92, 116 98, 132 118 C 148 140, 168 170, 210 178" fill="none" stroke="#7CE38B" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.38"/>
+<path d="M136 100 V200 M62 100 H136" fill="none" stroke="#EAF1FA" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-dasharray="2 10" stroke-opacity="0.8"/>
+<path d="M70 72 C 104 72, 120 78, 136 100 C 152 124, 168 160, 210 170" fill="none" stroke="#7CE38B" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="136" cy="100" r="11" fill="#0F1A2C" stroke="#EAF1FA" stroke-width="5"/>
+<circle cx="136" cy="100" r="4" fill="#EAF1FA"/>
+</svg>
