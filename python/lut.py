@@ -221,6 +221,12 @@ class Lut:
             p = Point(_lerp(p0.vgs, p1.vgs, t), *(_geo(a, b, t) for a, b in zip(p0[1:], p1[1:])))
         return p._replace(**{key: x})
 
+    def at(self, key: str, x: float, *, l: float, vds=None) -> Point:
+        """`point()` with the key named by a string: "gm_id" (1/V), "jd" (A/m) or "gm_w" (S/m)."""
+        if key not in ("gm_id", "jd", "gm_w"):
+            raise ValueError(f"unknown key {key!r}: gm_id, jd or gm_w")
+        return self.point(**{key: x}, l=l, vds=vds)
+
     def w(self, *, gm_id=None, jd=None, gm_w=None, l, id=None, gm=None, vds=None) -> float:
         """Width (m): id / Id/W for a gm_id or jd key (needs `id`, A), gm / (gm/W) for a gm_w
         key (needs `gm`, S). ValueError for a non-positive/non-finite id or gm, or result."""

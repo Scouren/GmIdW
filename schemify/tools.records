@@ -1,0 +1,69 @@
+schemify 1 tools
+tool gmid.lookup
+  group sizing
+  effect read
+  runs plugin
+  field device str required "The gmid.chars device name."
+  field gm_id num required "gm/Id (1/V)."
+  field l num required "Channel length (m)."
+  field vds num "|VDS| (V); VDD/2 when null."
+  doc
+    | gm/Id lookup of a device at gm/Id and L (VDS = VDD/2 unless given): VGS, Id/W, intrinsic
+    | gain, fT. Numbers from the kit's characterized tables, never kit text.
+  example
+    | {"device":"nch","gm_id":12,"l":5e-7,"vds":null}
+
+tool idw.lookup
+  group sizing
+  effect read
+  runs plugin
+  field device str required "The gmid.chars device name."
+  field jd num required "Id/W (A/m)."
+  field l num required "Channel length (m)."
+  field vds num "|VDS| (V); VDD/2 when null."
+  doc
+    | Id/W lookup of a device at current density and L (VDS = VDD/2 unless given): VGS, gm/Id,
+    | intrinsic gain, fT. Numbers from the kit's characterized tables, never kit text.
+  example
+    | {"device":"nch","jd":2.5,"l":5e-7,"vds":null}
+
+tool gmw.lookup
+  group sizing
+  effect read
+  runs plugin
+  field device str required "The gmid.chars device name."
+  field gm_w num required "gm/W (S/m)."
+  field l num required "Channel length (m)."
+  field vds num "|VDS| (V); VDD/2 when null."
+  doc
+    | gm/W lookup of a device at transconductance density and L (VDS = VDD/2 unless given): VGS,
+    | gm/Id, Id/W, intrinsic gain, fT. Answers on the rising side of the row's gm/W peak.
+  example
+    | {"device":"nch","gm_w":40,"l":5e-7,"vds":null}
+
+tool gmid.size
+  group sizing
+  effect read
+  runs plugin
+  field device str required "The gmid.chars device name."
+  field gm_id num required "gm/Id (1/V)."
+  field l num required "Channel length (m)."
+  field id num required "Drain current (A)."
+  field vds num "|VDS| (V); VDD/2 when null."
+  doc
+    | Size a device from its intent: W = Id/(Id/W) at gm/Id and L, with gm and gds. Never type a
+    | width: stage gmid.w(...) expressions with the same arguments.
+  example
+    | {"device":"nch","gm_id":12,"l":5e-7,"id":1e-5,"vds":null}
+
+tool gmid.characterize
+  group sizing
+  effect spawn
+  runs plugin
+  admit run
+  long
+  doc
+    | Characterize the project's gmid.chars devices on the simulator (a task); the tables reload
+    | when it is done.
+  example
+    | {}
