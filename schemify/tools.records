@@ -52,7 +52,11 @@ tool gmid.size
   field vds num "|VDS| (V); VDD/2 when null."
   doc
     | Size a device from its intent: W = Id/(Id/W) at gm/Id and L, with gm and gds. Never type a
-    | width: stage gmid.w(...) expressions with the same arguments.
+    | width: stage gmid.w(...) expressions with the same arguments. Expression functions (SI,
+    | dev a string): gmid.w(dev, gm_id, l, id), gmid.vgs/jd/gain/ft(dev, gm_id, l),
+    | gmid.gm/gds(dev, gm_id, l, id), gmid.l(dev, l) (L clamped into the table), their _at forms
+    | with |VDS| last, the Id/W family gmid.vgs_jd, gmid.w_jd and the gm/W family gmid.vgs_gmw,
+    | gmid.w_gmw (a gm in place of the current).
   example
     | {"device":"nch","gm_id":12,"l":5e-7,"id":1e-5,"vds":null}
 
@@ -64,6 +68,10 @@ tool gmid.characterize
   long
   doc
     | Characterize the project's gmid.chars devices on the simulator (a task); the tables reload
-    | when it is done.
+    | when it is done. A record: `device nmos` with `pdk <SPRack kit>`, `cell <kit device>` and
+    | optional `corner`, `temp` (C), `sim` (ngspice default, xyce, vacask), `l` (um list), `lut`
+    | (default .schemify/gmid/<device>.glut). A record without pdk and cell names an existing
+    | table and is skipped. Xyce reports no Cgg and is refused; a VACASK gm or gds that disagrees
+    | with the table's Id slope is refused. Never write a gm/Id testbench by hand.
   example
     | {}

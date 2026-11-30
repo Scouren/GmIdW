@@ -61,6 +61,8 @@ class PluginCase(unittest.TestCase):
         manifest = (PKG / "schemify.project").read_text()
         self.assertIn("runtime process", manifest)
         self.assertIn("prefix gmid", manifest)
+        self.assertIn("skill skill.md", manifest)
+        self.assertLessEqual(len((PKG / "skill.md").read_bytes()), 1024)  # Schemify's cap
         rows = re.findall(r"^tool (\S+)", (PKG / "tools.records").read_text(), re.M)
         self.assertEqual(sorted(rows), sorted(h["tools"]))
         self.assertEqual(sorted(h["tools"]), ["gmid.characterize", "gmid.lookup", "gmid.size",

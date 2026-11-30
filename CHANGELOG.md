@@ -1,12 +1,15 @@
 # Changelog
 
 All notable changes to this project are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No version has been tagged yet, so
-everything is under Unreleased: the newest work first, then the history by date.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). 0.2.0 is the first tagged release; the
+history before it is listed by date under it, newest first.
 
-## [Unreleased]
+## [0.2.0] - 2026-11-29
 
 ### Schemify plugin
+- `schemify/skill.md` (under 1 KiB) tells Schemify's agent how to size with the package; the
+  detail it used to carry (the `gmid.chars` record, the expression functions) is in the tool docs
+  of `schemify/tools.records`.
 - `schemify/` is the Schemify plugin package (`runtime process`: `schemify.project`, `tools.records`,
   `plugin.py`, a thin shim over the process-plugin protocol). Its tools are `gmid.lookup` (key
   gm/Id), `idw.lookup` (key Id/W), `gmw.lookup` (key gm/W), `gmid.size` and `gmid.characterize`;

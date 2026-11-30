@@ -5,6 +5,7 @@ plugin gmid path plugin.py
   argv python3 plugin.py
   prefix gmid
   tools tools.records
+  skill skill.md
   grant read_project
   grant write_project
   grant spawn:ngspice
