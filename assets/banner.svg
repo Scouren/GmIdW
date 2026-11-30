@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320">
+<title>GmIdW</title>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#1A2942"/><stop offset="1" stop-color="#0B1322"/>
+  </linearGradient>
+  <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="160.0" cy="147.20000000000002" r="198.4">
+    <stop offset="0" stop-color="#7CE38B" stop-opacity="0.26"/>
+    <stop offset="1" stop-color="#7CE38B" stop-opacity="0"/>
+  </radialGradient>
+  <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse">
+    <circle cx="8" cy="8" r="1.15" fill="#FFFFFF" fill-opacity="0.075"/>
+  </pattern>
+  <pattern id="hatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <rect width="10" height="10" fill="#7CE38B" fill-opacity="0.16"/>
+    <line x1="0" y1="0" x2="0" y2="10" stroke="#7CE38B" stroke-width="3.2" stroke-opacity="0.75"/>
+  </pattern>
+</defs>
+<rect x="8" y="8" width="1264" height="304" rx="44" fill="url(#bg)"/>
+<rect x="8" y="8" width="1264" height="304" rx="44" fill="url(#dots)"/>
+<rect x="8" y="8" width="1264" height="304" rx="44" fill="url(#glow)"/>
+<rect x="9.5" y="9.5" width="1261" height="301" rx="42.5" fill="none" stroke="#7CE38B" stroke-opacity="0.45" stroke-width="3"/>
+<path d="M840 80 C 930 80, 970 92, 1010 130 C 1050 170, 1100 220.0, 1240 236.0" fill="none" stroke="#7CE38B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.26"/><path d="M840 102 C 930 102, 970 114, 1010 152 C 1050 192, 1100 228.8, 1240 242.6" fill="none" stroke="#7CE38B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.22"/><path d="M840 124 C 930 124, 970 136, 1010 174 C 1050 214, 1100 237.6, 1240 249.2" fill="none" stroke="#7CE38B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.18"/><path d="M840 146 C 930 146, 970 158, 1010 196 C 1050 236, 1100 246.4, 1240 255.8" fill="none" stroke="#7CE38B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.14"/><path d="M840 168 C 930 168, 970 180, 1010 218 C 1050 258, 1100 255.2, 1240 262.4" fill="none" stroke="#7CE38B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.10"/>
+<g transform="translate(36 32)"><path d="M62 52 V200 H214" fill="none" stroke="#8FA3BD" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M56 62 L62 52 L68 62 M204 194 L214 200 L204 206" fill="none" stroke="#8FA3BD" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M70 92 C 100 92, 116 98, 132 118 C 148 140, 168 170, 210 178" fill="none" stroke="#7CE38B" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"  stroke-opacity="0.38"/>
+<path d="M136 100 V200 M62 100 H136" fill="none" stroke="#EAF1FA" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"  stroke-dasharray="2 10" stroke-opacity="0.8"/>
+<path d="M70 72 C 104 72, 120 78, 136 100 C 152 124, 168 160, 210 170" fill="none" stroke="#7CE38B" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="136" cy="100" r="11" fill="#0F1A2C" stroke="#EAF1FA" stroke-width="5"/>
+<circle cx="136" cy="100" r="4" fill="#EAF1FA"/></g>
+<text x="318" y="172" font-family="Iosevka, 'DejaVu Sans Mono', 'Liberation Mono', monospace" font-weight="800" font-size="108" fill="#EAF1FA">GmIdW</text>
+<rect x="322" y="198" width="72" height="6" rx="3" fill="#7CE38B"/>
+<text x="322" y="246" font-family="'DejaVu Sans', 'Liberation Sans', Arial, sans-serif" font-size="30" fill="#8FA3BD">Size MOSFETs by the gm/Id method</text>
+</svg>

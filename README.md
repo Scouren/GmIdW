@@ -1,3 +1,5 @@
+![GmIdW](icon.png)
+
 # GmIdW
 
 Size MOSFETs by the gm/Id method in Python. You characterize a device once into a lookup
