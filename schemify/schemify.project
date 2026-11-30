@@ -1,11 +1,11 @@
 schemify 1 project
 
-plugin gmid path plugin.py
-  runtime process
-  argv python3 plugin.py
+plugin gmid path pyshim.wasm
   prefix gmid
   tools tools.records
   skill skill.md
+  child python3 plugin.py
+  grant spawn:python3
   grant read_project
   grant write_project
   grant spawn:ngspice
