@@ -59,7 +59,8 @@ class PluginCase(unittest.TestCase):
         self.assertEqual((h["abi"], h["prefix"]), (1, "gmid"))
         self.assertEqual(len(h["functions"]), 45)
         manifest = (PKG / "schemify.project").read_text()
-        self.assertIn("runtime process", manifest)
+        self.assertIn("path pyshim.wasm", manifest)
+        self.assertIn("child python3 plugin.py", manifest)
         self.assertIn("prefix gmid", manifest)
         self.assertIn("skill skill.md", manifest)
         self.assertLessEqual(len((PKG / "skill.md").read_bytes()), 1024)  # Schemify's cap

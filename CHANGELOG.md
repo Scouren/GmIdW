@@ -4,13 +4,20 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). 0.2.0 is the first tagged release; the
 history before it is listed by date under it, newest first.
 
+## [0.2.1] - 2026-11-29
+
+### Schemify plugin
+- The manifest uses Schemify's wasm shim form: `path pyshim.wasm` with `child python3 plugin.py`
+  and `grant spawn:python3`, in place of `runtime process` and `argv`, which Schemify now refuses.
+  Schemify installs `pyshim.wasm` beside the package; `plugin.py` speaks the same JSON lines.
+
 ## [0.2.0] - 2026-11-29
 
 ### Schemify plugin
 - `schemify/skill.md` (under 1 KiB) tells Schemify's agent how to size with the package; the
   detail it used to carry (the `gmid.chars` record, the expression functions) is in the tool docs
   of `schemify/tools.records`.
-- `schemify/` is the Schemify plugin package (`runtime process`: `schemify.project`, `tools.records`,
+- `schemify/` is the Schemify plugin package (a process plugin: `schemify.project`, `tools.records`,
   `plugin.py`, a thin shim over the process-plugin protocol). Its tools are `gmid.lookup` (key
   gm/Id), `idw.lookup` (key Id/W), `gmw.lookup` (key gm/W), `gmid.size` and `gmid.characterize`;
   the expression functions are `gmid.w`, `jd`, `vgs`, `gm`, `gds`, `gain`, `ft`, `l`, their `_at`
