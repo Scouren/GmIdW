@@ -34,7 +34,10 @@ _QS = ("id", "gm", "gds", "cgg")
 # Drain current: `id` (BSIM4), `ids` (PSP103, BSIM-CMG) or `i_d` (level 1): saved together where the simulator
 # allows, and the one the model fills is used (`_drain`). The same list for every simulator.
 _DRAIN = ("id", "ids", "i_d")
-_NAMES = (*_DRAIN, "gm", "gds", "cgg")
+# Vdsat, where the model reports one: `vdsat` (BSIM4, BSIM-CMG, level 1) or `vdss` (PSP103). A table without it
+# answers none: it is never computed from the other columns.
+_VDSAT = ("vdsat", "vdss")
+_NAMES = (*_DRAIN, "gm", "gds", "cgg", *_VDSAT)
 
 
 def _scale(pdk) -> float:
@@ -109,6 +112,14 @@ def _drain(plot, names) -> list[float]:
         except RuntimeError:
             pass
     raise RuntimeError(f"none of {', '.join(names)} has a drain current: the model reports it under another name")
+
+
+def _vdsat(plot, names, so_far):
+    """`so_far` (the lengths before) with this instance's Vdsat added; None once one reports none."""
+    try:
+        return None if so_far is None else so_far + _drain(plot, names)
+    except RuntimeError:
+        return None
 
 
 class _NoOutput(RuntimeError):
@@ -255,6 +266,7 @@ def _run(job, plan: dict, version: str) -> Lut:
             raise _NoOutput(f"{sim} failed")
         plot = _joined(raw.read(out.read_bytes()))
         cols = {q: [] for q in _QS}
+        vdsat = []
         for path in plan["paths"]:
             name = lambda q: plan["circuit"].vector_name(sprack.p(path, q), sim)
             cols["id"] += _drain(plot, [name(q) for q in _DRAIN if q in plan["names"]])
@@ -267,11 +279,15 @@ def _run(job, plan: dict, version: str) -> Lut:
                     if q != "cgg":
                         raise
                     cols["cgg"] = None   # filled below, for every length at once
+            # ngspice writes a saved voltage as v(@m...[vdsat]).
+            vdsat = _vdsat(plot, [f.format(name(q)) for q in _VDSAT if q in plan["names"] for f in ("{}", "v({})")], vdsat)
         if cols["cgg"] is None:
             try:
                 cols["cgg"] = _cgg_by_op(plan, work)
             except Exception:
                 raise RuntimeError("cgg is all zeros in the sweep and the .op fallback is not available") from None
+        if vdsat is not None and len(vdsat) != nl * nd * ng:
+            vdsat = None
         if any(len(v) != nl * nd * ng for v in cols.values()):
             raise RuntimeError(f"{sim} returned a different number of points than the sweep has")
         axis = list(plot.vector(sprack.sweep_name(sim, "Vg")))   # the inner sweep, repeated for every VDS
@@ -285,7 +301,7 @@ def _run(job, plan: dict, version: str) -> Lut:
             else f"W={plan['size']['w']:g} m")
     prov = f"{plan['pdk']} {plan['corner']}, {plan['temp']:g} C, {version}, OP values, {size}, {dev.name}"
     lut = build(dev.short, dev.polarity, vdd, plan["lengths"], plan["norm"], vgs, vds,
-                cols["id"], cols["gm"], cols["gds"], cols["cgg"], provenance=prov)
+                cols["id"], cols["gm"], cols["gds"], cols["cgg"], provenance=prov, vdsat=vdsat)
     shutil.rmtree(work, ignore_errors=True)
     return lut
 
@@ -309,7 +325,7 @@ def _reported(pdk, plan: dict, sim: str, work: Path) -> tuple:
     drain = next((q for q in _DRAIN if ok[q]), None)
     if drain is None:
         raise RuntimeError(f"{plan['dev'].name}: {sim} reports none of {', '.join(_DRAIN)} as a drain current")
-    return (drain, "gm", "gds", "cgg")
+    return (drain, "gm", "gds", "cgg", *[q for q in _VDSAT if ok[q]][:1])
 
 
 def _key(pdk, plan: dict, version: str, sim: str) -> str:

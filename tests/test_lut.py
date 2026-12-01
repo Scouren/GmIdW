@@ -60,6 +60,30 @@ class Format(Base):
         with self.assertRaises(ValueError):
             Lut.from_bytes(b + b"\0")
 
+    def test_vdsat_makes_a_version_3_table(self):
+        import copy
+        import struct
+        from array import array
+        v2 = self.lut
+        # A Vdsat linear in VGS and VDS, and in log L: what vdsat_at interpolates exactly.
+        f = lambda l, d, g: 0.1 * g + 0.01 * d + 0.02 * math.log(l / v2.l[0])
+        v3 = copy.copy(v2)
+        v3.vdsat = array("f", (f(l, d, g) for l in v2.l for d in v2.vds for g in v2.vgs))
+        b = v3.to_bytes()
+        self.assertEqual(struct.unpack("<I", b[4:8])[0], 3)
+        self.assertEqual(struct.unpack("<I", v2.to_bytes()[4:8])[0], 2)
+        self.assertEqual(Lut.from_bytes(b), v3)
+        for n in [*range(0, len(b), 4999), len(b) - 4 * v2.cells(), len(b) - 1]:
+            with self.assertRaises(ValueError, msg=f"truncated at {n}"):
+                Lut.from_bytes(b[:n])
+        self.assertIsNone(v2.vdsat_at(0.5, l=v2.l[0]))
+        for l in (v2.l[0], (v2.l[0] * v2.l[1]) ** 0.5, v2.l[-1]):
+            for d in (v2.vds[0], 0.51 * (v2.vds[0] + v2.vds[-1]), v2.vds[-1]):
+                for g in (v2.vgs[1], 0.4321, v2.vgs[-1]):
+                    self.assertAlmostEqual(v3.vdsat_at(g, l=l, vds=d), f(l, d, g), delta=1e-6)
+        # The answers of the other columns do not know it is there.
+        self.assertEqual(v3.point(gm_id=15, l=v2.l[1]), v2.point(gm_id=15, l=v2.l[1]))
+
     def test_malformed_bytes_only_raise_value_error(self):
         good = self.lut.to_bytes()
         s = 0x9E3779B97F4A7C15

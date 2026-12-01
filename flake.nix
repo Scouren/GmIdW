@@ -12,7 +12,7 @@
         pkgs = nixpkgs.legacyPackages.${system};
         gmidw = pkgs.python3Packages.buildPythonPackage {
           pname = "gmidw";
-          version = "0.2.1";
+          version = "0.3.0";
           pyproject = true;
           src = ./.;
           build-system = [ pkgs.python3Packages.setuptools ];

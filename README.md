@@ -81,8 +81,9 @@ There is one table and one query. You pick the quantity you want to fix with a k
 | `ft` | gm / (2π·Cgg) (Hz) |
 
 Each quantity scales with a device's width or current: gm is `p.gm_id * id` and gds is
-gm / `p.gain`. V* = 2·Id/gm is `2 / p.gm_id`. Vdsat is not stored, because no simulator
-reports it the same way.
+gm / `p.gain`. V* = 2·Id/gm is `2 / p.gm_id`. `lut.vdsat_at(p.vgs, l=…, vds=…)` is the model's own Vdsat, when the table records
+it (tables `characterize` made since 0.3.0, for a model that reports one), else `None`: it is never
+computed from the other columns.
 
 Pass `vds=` to evaluate at another |VDS| on the table's axis. The default is the table's
 nominal VDS, `lut.vds_nom`, which is VDD/2:
@@ -212,7 +213,8 @@ for dev, lut in gmidw.characterize_iter(pdk, mos):  # one at a time, as each fin
   sweep (VGS from 0 to VDD in `vgs_steps=72` steps inside VDS from VDD/`vds_steps` to VDD,
   `vds_steps=12`), and the four operating-point values saved from the model (id, gm, gds, cgg;
   `ids` for IHP's PSP103 and ASAP7's BSIM-CMG, whose OSDI instances are `@n<k>`). p-channel devices sweep negative voltages and the table stores
-  magnitudes. VDD is `Device.vdd`; a device without one gives a `ValueError` naming it
+  magnitudes. Vdsat (`vdsat`, or PSP103's `vdss`) is recorded beside them when the model reports it.
+  VDD is `Device.vdd`; a device without one gives a `ValueError` naming it
   (`characterize` raises the first error, `characterize_iter` yields it and continues).
 - **Lengths.** `lengths=[...]` in metres, else the model's length range from `params["l"]`:
   one length if min equals max, else 8 log-spaced points from min to min(max, 50·min). A model
@@ -298,21 +300,22 @@ match exactly, pick L on the table's grid.
 These Python answers are bit-identical to the Rust implementation they were ported from, on
 18,423 golden queries (`tests/golden/queries.tsv`).
 
-## `.glut` v2 format
+## `.glut` format
 
-A `.glut` file is little-endian with no padding:
+A `.glut` file is little-endian with no padding. Version 2 has four data blocks; version 3 has a
+fifth, Vdsat (V), and is written only for a table that records it. Older GmIdW reads version 2 only.
 
 | Field | Type |
 |---|---|
 | magic `GLUT` | 4 bytes |
-| version = 2 | u32 |
+| version = 2 or 3 | u32 |
 | polarity (0 n, 1 p) | u8 |
 | vdd (V), nominal VDS (V) | f64, f64 |
 | device name | u16 length + UTF-8 (≤ 256) |
 | provenance | u16 length + UTF-8 (≤ 4096) |
 | nL, nVDS, nVGS | u16 × 3 (each ≤ 4096, product ≤ 2^22) |
 | L (m), VDS (V), VGS (V) axes | f64 × (nL + nVDS + nVGS), strictly ascending |
-| id/W (A/m), gm/W (S/m), gds/W (S/m), Cgg/W (F/m) | f32 × cells each, cell `((l·nVDS)+d)·nVGS+g` |
+| id/W (A/m), gm/W (S/m), gds/W (S/m), Cgg/W (F/m), in v3 Vdsat (V) | f32 × cells each, cell `((l·nVDS)+d)·nVGS+g` |
 
 The decoder checks every declared size against the caps and against the bytes present. It
 rejects trailing bytes, non-finite values, unsorted axes and a nominal VDS outside the VDS
@@ -337,7 +340,44 @@ MIT, see [LICENSE](LICENSE).
 `schemify/` is a Schemify plugin package: Schemify starts `plugin.py` as a child process and
 talks to it in lines of JSON; `gmidw.Library` answers. A project lists its devices in
 `gmid.chars` (`device <name>`, `lut <file>`, and for `characterize` `pdk <kit>` and `cell <key>`).
-The tools are `gmid.lookup`, `idw.lookup` and `gmw.lookup` (an operating point at a gm/Id, an
-Id/W or a gm/W, at an L and optional |VDS|), `gmid.size` and `gmid.characterize`. Expressions call
+The tools are `gmid.point` (below) and `gmid.characterize`; `gmid.lookup`, `idw.lookup`,
+`gmw.lookup` and `gmid.size` are its deprecated single-row forms and still answer. Expressions call
 `gmid.w("nmos", 12, 0.5u, 10u)` and the other functions listed in `python/library.py`. Tests:
 `tests/test_library.py` and `tests/test_plugin.py`.
+
+### `gmid.point`: one sizing query
+
+```json
+{"device":"nmos","by":"gm_id","at":["8","12","16"],"l":["150n","0.5u"],"id":"10u","vds":null}
+```
+
+One row per length in `l` and target in `at`, 64 rows at most. `by` names what `at` fixes: `gm_id`
+(1/V), `jd` (Id/W, A/m), `gm_w` (gm/W, S/m) or `width` (m, which needs `id`). Numbers are text with
+an optional SPICE suffix (`0.5u`; an upper-case `M` is refused: milli or mega). A row:
+
+| Field | Unit | |
+|---|---|---|
+| `l`, `gm_id`, `jd`, `gm_w` | m, 1/V, A/m, S/m | the target and the other two keys |
+| `w`, `gm`, `gds` | m, S, S | with `id` (A) |
+| `vgs`, `vdsat` | V | magnitudes; `vdsat` is the model's own, null when the table has none |
+| `ft`, `gain`, `cgg_w` | Hz, V/V, F/m | transit frequency, gm·ro, Cgg per width |
+| `extrapolated` | | true: outside the table; the row has no values and `why` says what answers |
+
+`range` gives the table's L and VDS axes and, for each `l`, the interval of `at` it answers. Nothing
+is extrapolated. The answer is per metre of width of the characterized instance (1 µm by default): a
+kit whose model has width bins differs from it at another W, so simulate the sized device.
+
+`l_grid` lists the characterized lengths, and `notes` says when a row's length is between them.
+
+Checked against ngspice on sky130A tt, 27 °C, nfet_01v8 and pfet_01v8, gm/Id 8, 14 and 20, with the
+eight-length table (`PointSim` in tests/test_characterize.py simulates each row's bias directly):
+
+| | gm/Id, Id/W, fT, Cgg/W, gm·ro, Vdsat | W for a current at the same gm/Id | VGS |
+|---|---|---|---|
+| L = 0.5 µm, on the grid | within 1 % (worst 0.5 %) | within 0.5 % | within 1 mV |
+| L = 0.7 µm, between 0.5 and 1 µm | Id/W 11 %, gm·ro 25 %, fT 8 %, Vdsat 3 % | within 2.2 % | within 6 mV |
+| L = 0.35 µm, between 0.25 and 0.5 µm (not in the test) | gm·ro 14 % | within 12.2 % | within 27 mV |
+
+The off-grid error is the kit's: sky130's BSIM4 changes bin between those lengths, and a blend of
+the two rows can not see it. Characterize the lengths a design uses (`l 0.35 0.5 1` in
+`gmid.chars`).

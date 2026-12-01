@@ -66,8 +66,9 @@ class PluginCase(unittest.TestCase):
         self.assertLessEqual(len((PKG / "skill.md").read_bytes()), 1024)  # Schemify's cap
         rows = re.findall(r"^tool (\S+)", (PKG / "tools.records").read_text(), re.M)
         self.assertEqual(sorted(rows), sorted(h["tools"]))
-        self.assertEqual(sorted(h["tools"]), ["gmid.characterize", "gmid.lookup", "gmid.size",
-                                               "gmw.lookup", "idw.lookup"])
+        self.assertEqual(sorted(h["tools"]), ["gmid.characterize", "gmid.lookup", "gmid.point",
+                                               "gmid.size", "gmw.lookup", "idw.lookup"])
+        self.assertNotIn("  ui ", (PKG / "tools.records").read_text())   # Schemify 0.1 refuses it
 
     def test_functions(self):
         w = self.child.ask(fn="w", args=["nfet_01v8", 15, 5e-7, 1e-5])
@@ -82,9 +83,11 @@ class PluginCase(unittest.TestCase):
         for tool, args in (("gmid.lookup", {"device": "nfet_01v8", "gm_id": 15, "l": 5e-7}),
                            ("idw.lookup", {"device": "nfet_01v8", "jd": 2.5, "l": 5e-7}),
                            ("gmw.lookup", {"device": "nfet_01v8", "gm_w": 40, "l": 5e-7, "vds": None}),
-                           ("gmid.size", {"device": "nfet_01v8", "gm_id": 15, "l": 5e-7, "id": 1e-5})):
+                           ("gmid.size", {"device": "nfet_01v8", "gm_id": 15, "l": 5e-7, "id": 1e-5}),
+                           ("gmid.point", {"device": "nfet_01v8", "by": "gm_id", "at": ["15"],
+                                           "l": ["0.5u"], "id": None, "vds": None})):
             r = self.child.ask(tool=tool, args=args)
-            self.assertIn("vgs", r["result"], tool)
+            self.assertIn("vgs", json.dumps(r["result"]), tool)
             self.assertEqual(r["reads"], [])
             self.assertFalse(r["reload"])
         err = self.child.ask(tool="gmid.lookup", args={"device": "nch", "gm_id": 15, "l": 5e-7})["err"]
