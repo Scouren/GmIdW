@@ -1,7 +1,7 @@
 """GmIdW as a Schemify plugin: a process plugin (one JSON object per line on stdin and stdout)
 that hands the handshake, function calls and tool calls to `gmidw.Library`, which holds all the
 logic. Schemify holds none: it starts this file, calls `gmid.*` functions in expressions and
-runs the `gmid.lookup`, `idw.lookup`, `gmw.lookup`, `gmid.size` and `gmid.characterize` tools.
+runs the tools of `tools.records` (`gmid.point`, `gmid.characterize` and the older lookups).
 
     {"abi":1,"root":...,"op_dir":...}                        <- Schemify, once
     {"abi":1,"prefix":"gmid","functions":[...],"tools":[...]} -> the handshake

@@ -91,6 +91,79 @@ class LibraryCase(unittest.TestCase):
         self.assertTrue(close(got["gm"], 15e-5))
         self.assertAlmostEqual(got["w"], 3.8814e-6, delta=1e-10)
 
+    def points(self, **kw):
+        return self.lib.tool("gmid.point", {"device": "nfet_01v8", "by": "gm_id", "at": ["8", "15"],
+                                            "l": ["0.5u"], "id": None, "vds": None, **kw})[0]
+
+    def test_point_rows_are_the_table_s(self):
+        got = self.points(l=["0.5u", "1u"], id="10u")
+        self.assertEqual([(r["l"], r["gm_id"]) for r in got["rows"]],
+                         [(l, g) for l in (5e-7, 1e-6) for g in (8, 15)])
+        for r in got["rows"]:
+            p = self.nfet.point(gm_id=r["gm_id"], l=r["l"])
+            for q, v in (("jd", p.jd), ("gm_w", p.gm_w), ("vgs", p.vgs), ("ft", p.ft), ("gain", p.gain),
+                         ("cgg_w", p.cgg_w), ("w", 1e-5 / p.jd), ("gm", p.gm_id * 1e-5)):
+                self.assertAlmostEqual(r[q] / v, 1, delta=1e-5, msg=q)
+            self.assertIsNone(r["vdsat"])                        # a version 2 table: never an estimate
+            self.assertFalse(r["extrapolated"])
+            self.assertLessEqual(set(r) - {"extrapolated"}, set(got["units"]))
+        self.assertEqual(len(got["notes"]), 1)
+        self.assertIn("no vdsat", got["notes"][0])
+        self.assertNotIn("w", self.points()["rows"][0])          # no current, no width
+
+    def test_point_by_every_key_finds_the_same_point(self):
+        a = self.points(at=[15], id=1e-5)["rows"][0]
+        for by, x in (("jd", a["jd"]), ("gm_w", a["gm_w"]), ("width", a["w"])):
+            b = self.points(by=by, at=[x], id=1e-5)["rows"][0]
+            for q in ("gm_id", "jd", "w", "vgs", "gain", "ft"):
+                self.assertAlmostEqual(a[q] / b[q], 1, delta=2e-3, msg=(by, q))
+
+    def test_point_never_extrapolates(self):
+        got = self.points(at=["15", "400"], l=["0.5u", "9u", "5n"])
+        self.assertEqual(got["extrapolated"], 5)
+        for r in got["rows"]:
+            outside = r["gm_id"] == 400 or r["l"] != 5e-7
+            self.assertEqual(r["extrapolated"], outside)
+            if outside:
+                self.assertEqual(set(r), {"l", "gm_id", "extrapolated", "why"})
+        self.assertIn("gm_id 1.", got["rows"][1]["why"])         # what does answer
+        self.assertIn("1.5e-07 to 8e-06 m", got["rows"][2]["why"])
+        span = got["range"]["gm_id"]
+        self.assertEqual([s["min"] is None for s in span], [False, True, True])
+        self.assertEqual(self.points(vds="9")["extrapolated"], 2)
+        self.assertEqual(self.points(by="width", at=["1n"], id="1")["extrapolated"], 1)
+
+    def test_the_range_is_what_answers(self):
+        for lut in (self.nfet, Lut.load(FIX / "pfet_01v8.glut")):
+            for key in ("gm_id", "jd", "gm_w"):
+                for l in (1.5e-7, 3.1e-7, 5e-7, 7e-7, 8e-6):
+                    for vds in (None, 0.15, 0.4, 1.8):
+                        lo, hi = lut.key_range(key, l=l, vds=vds)
+                        for x in (lo * (1 + 1e-9), hi * (1 - 1e-9), (lo * hi) ** 0.5):
+                            lut.at(key, x, l=l, vds=vds)
+                        for x in (lo * (1 - 1e-6), hi * (1 + 1e-6)):
+                            with self.assertRaises(ValueError, msg=(key, l, vds, x, lo, hi)):
+                                lut.at(key, x, l=l, vds=vds)
+
+    def test_point_notes_a_length_between_the_characterized_ones(self):
+        got = self.points(l=["0.5u", "0.7u"])
+        self.assertIn("l 7e-07 is between", got["notes"][0])
+        self.assertIn(5e-7, got["l_grid"])
+        self.assertNotIn("between", self.points()["notes"][0])
+
+    def test_point_numbers(self):
+        self.assertEqual(self.points(l=["500n"])["rows"], self.points(l=[5e-7])["rows"])
+        self.assertEqual(self.points(id="10u")["rows"], self.points(id=1e-5)["rows"])
+        for kw, word in (({"at": ["1M"]}, "'1M'"), ({"at": ["x"]}, "is not a number"), ({"at": ["0"]}, "positive"),
+                         ({"l": ["0.5um"]}, "is not a number"), ({"at": []}, "1 to 64"),
+                         ({"at": ["15"] * 33, "l": ["1u"] * 2}, "1 to 64"), ({"by": "w"}, "by is one of"),
+                         ({"at": ["1..2"]}, "is not a number"), ({"at": [True]}, "is not a number"),
+                         ({"by": "width"}, "needs id"), ({"device": "nch"}, "devices are nfet_01v8, pfet_01v8")):
+            code, msg = self.code(lambda: self.points(**kw))
+            self.assertEqual(code, "X010")
+            self.assertIn(word, msg, kw)
+        self.assertEqual(len(self.points(at=["15"] * 32, l=["0.5u", "1u"])["rows"]), 64)
+
     def test_failures(self):
         c = self.lib.call
         self.assertEqual(self.code(c, "w", ["nfet_01v8", 15, 5e-7])[0], "X008")

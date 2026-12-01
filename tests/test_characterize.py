@@ -250,6 +250,71 @@ class Sky130(unittest.TestCase):
                 characterize(self.pdk, [dev], lengths=[1e-6], cache_dir=False)
 
 
+def simulate(pdk, dev, lengths, width, biases, vds, sim="ngspice"):
+    """{(l, vgs): {quantity: value}} of `.op` runs of one instance per length, W `width`, at each
+    (l, vgs) of `biases`: the simulator asked directly, not through a table."""
+    plan = _mod._plan(pdk, dev, lengths, width, None, 27.0, 72, 12)
+    work = Path(tempfile.mkdtemp(prefix="gmidw_point_"))
+    job, _, paths = _mod._deck(pdk, plan, sim, work, ops=True)
+    names = ("id", "gm", "gds", "cgg", "vdsat")
+    ctl = f".control\nalter Vd = {plan['sign'] * vds!r}\n"
+    at = {l: p for l, p in zip(plan["lengths"], paths)}
+    for l, vgs in biases:
+        ctl += f"alter Vg = {plan['sign'] * vgs!r}\nop\n"
+        # `print` takes the bare @m...[id]; a saved vector's name wraps it in i( ).
+        ctl += "".join(f"print {sprack.vector_name(sprack.p(at[l], q), sim).removeprefix('i(').removesuffix(')')}\n"
+                       for q in names)
+    deck = Path(job.inputs["netlist"])
+    deck.write_text(deck.read_text().replace(".end\n", ctl + ".endc\n.end\n"))
+    sprack.run(job)
+    log = Path(job.outputs["log"]).read_text()
+    got = [abs(float(v)) for v in re.findall(r"^@\S+\[\w+\] = (\S+)", log, re.M)]
+    assert len(got) == len(biases) * len(names), log[-2000:]
+    shutil.rmtree(work, ignore_errors=True)
+    return {b: dict(zip(names, got[k * len(names):])) for k, b in enumerate(biases)}
+
+
+@unittest.skipUnless(have_sky, "needs ngspice, sprack and sky130A")
+class PointSim(unittest.TestCase):
+    """`gmid.point` against ngspice on sky130A: one nmos and one pmos, two lengths of which one is
+    between the table's, three inversion levels. The tolerances are what the README states."""
+
+    TOL = {"gm_id": 0.04, "jd": 0.15, "gain": 0.28, "ft": 0.10, "cgg_w": 0.03, "vdsat": 0.05}
+    ON_GRID = dict.fromkeys(TOL, 0.01)
+
+    def test_rows_match_the_simulator(self):
+        from gmidw import Library
+        pdk, ls, levels = sky(), [0.5e-6, 0.7e-6], [8, 14, 20]
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        devs = {s: pdk.devices[f"sky130_fd_pr__{s}"] for s in ("nfet_01v8", "pfet_01v8")}
+        for short, lut in characterize(pdk, devs.values(), lengths=LENGTHS, width=1e-6, cache_dir=False).items():
+            self.assertIsNotNone(lut.vdsat, short)
+            lut.save(root / f"{short}.glut")
+        (root / "gmid.chars").write_text("".join(f"device {s}\n  lut {s}.glut\n" for s in devs))
+        lib = Library(str(root))
+        worst = {}
+        for short, dev in devs.items():
+            lut = lib.tables[short]
+            a = lib.points({"device": short, "by": "gm_id", "at": levels, "l": ls, "id": "10u", "vds": None})
+            self.assertEqual(a["extrapolated"], 0)
+            biases = {(r["l"], r["gm_id"]): lut.at("gm_id", r["gm_id"], l=r["l"]) for r in a["rows"]}
+            sims = simulate(pdk, dev, ls, 1e-6, [(l, p.vgs) for (l, _), p in biases.items()], lut.vds_nom)
+            for r in a["rows"]:
+                s = sims[(r["l"], biases[(r["l"], r["gm_id"])].vgs)]
+                want = {"gm_id": s["gm"] / s["id"], "jd": s["id"] / 1e-6, "gain": s["gm"] / s["gds"],
+                        "ft": s["gm"] / (2 * math.pi * s["cgg"]), "cgg_w": s["cgg"] / 1e-6, "vdsat": s["vdsat"]}
+                for q, v in want.items():
+                    err = abs(r[q] / v - 1)
+                    key = (short, "grid" if r["l"] == 0.5e-6 else "between", q)
+                    worst[key] = max(worst.get(key, 0), err)
+        print()
+        for (short, where, q), err in sorted(worst.items()):
+            print(f"gmid.point {short} {where:8} {q:6} worst {100 * err:.2f} %")
+        for (short, where, q), err in worst.items():
+            self.assertLessEqual(err, (self.ON_GRID if where == "grid" else self.TOL)[q], (short, where, q))
+
+
 @unittest.skipUnless(have_ihp, "needs ngspice, sprack and IHP-Open-PDK in ~/pdks")
 class Ihp(unittest.TestCase):
     def test_lv_nmos(self):

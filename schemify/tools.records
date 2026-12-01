@@ -1,4 +1,25 @@
 schemify 1 tools
+tool gmid.point
+  group sizing
+  effect read
+  runs plugin
+  field device str required "The gmid.chars device name."
+  field by enum gm_id jd gm_w width required "What `at` fixes: gm/Id (1/V), Id/W (A/m), gm/W (S/m) or W (m; needs id)."
+  field at str_list required "Its values, e.g. 8, 12, 0.5u."
+  field l str_list required "Lengths (m, e.g. 150n)."
+  field id str "Drain current (A): adds W, gm and gds."
+  field vds str "|VDS| (V); VDD/2 when null."
+  doc
+    | Operating points of a device, one row per l and at (64 at most): gm_id, jd, gm_w, vgs, vdsat,
+    | ft, gain (gm*ro), cgg_w, with id also w, gm and gds; SI units, `range` is what the table
+    | answers. A row outside it has extrapolated true, why and no values: nothing is extrapolated.
+    | Never type a width: stage the gmid.w(dev, gm_id, l, id) expression. Others (SI, dev a
+    | string): gmid.vgs/jd/gain/ft(dev, gm_id, l), gmid.gm/gds(dev, gm_id, l, id), gmid.l(dev, l)
+    | (L clamped into the table), their _at forms with |VDS| last, the Id/W family gmid.vgs_jd,
+    | gmid.w_jd and the gm/W family gmid.vgs_gmw, gmid.w_gmw (a gm in place of the current).
+  example
+    | {"device":"nch","by":"gm_id","at":["8","12","16"],"l":["150n","0.5u"],"id":"10u","vds":null}
+
 tool gmid.lookup
   group sizing
   effect read
@@ -8,7 +29,7 @@ tool gmid.lookup
   field l num required "Channel length (m)."
   field vds num "|VDS| (V); VDD/2 when null."
   doc
-    | gm/Id lookup of a device at gm/Id and L (VDS = VDD/2 unless given): VGS, Id/W, intrinsic
+    | Deprecated: gmid.point. gm/Id lookup of a device at gm/Id and L (VDS = VDD/2 unless given): VGS, Id/W, intrinsic
     | gain, fT. Numbers from the kit's characterized tables, never kit text.
   example
     | {"device":"nch","gm_id":12,"l":5e-7,"vds":null}
@@ -22,7 +43,7 @@ tool idw.lookup
   field l num required "Channel length (m)."
   field vds num "|VDS| (V); VDD/2 when null."
   doc
-    | Id/W lookup of a device at current density and L (VDS = VDD/2 unless given): VGS, gm/Id,
+    | Deprecated: gmid.point. Id/W lookup of a device at current density and L (VDS = VDD/2 unless given): VGS, gm/Id,
     | intrinsic gain, fT. Numbers from the kit's characterized tables, never kit text.
   example
     | {"device":"nch","jd":2.5,"l":5e-7,"vds":null}
@@ -36,7 +57,7 @@ tool gmw.lookup
   field l num required "Channel length (m)."
   field vds num "|VDS| (V); VDD/2 when null."
   doc
-    | gm/W lookup of a device at transconductance density and L (VDS = VDD/2 unless given): VGS,
+    | Deprecated: gmid.point. gm/W lookup of a device at transconductance density and L (VDS = VDD/2 unless given): VGS,
     | gm/Id, Id/W, intrinsic gain, fT. Answers on the rising side of the row's gm/W peak.
   example
     | {"device":"nch","gm_w":40,"l":5e-7,"vds":null}
@@ -51,12 +72,7 @@ tool gmid.size
   field id num required "Drain current (A)."
   field vds num "|VDS| (V); VDD/2 when null."
   doc
-    | Size a device from its intent: W = Id/(Id/W) at gm/Id and L, with gm and gds. Never type a
-    | width: stage gmid.w(...) expressions with the same arguments. Expression functions (SI,
-    | dev a string): gmid.w(dev, gm_id, l, id), gmid.vgs/jd/gain/ft(dev, gm_id, l),
-    | gmid.gm/gds(dev, gm_id, l, id), gmid.l(dev, l) (L clamped into the table), their _at forms
-    | with |VDS| last, the Id/W family gmid.vgs_jd, gmid.w_jd and the gm/W family gmid.vgs_gmw,
-    | gmid.w_gmw (a gm in place of the current).
+    | Deprecated: gmid.point with id. W = Id/(Id/W) at gm/Id and L, with gm and gds.
   example
     | {"device":"nch","gm_id":12,"l":5e-7,"id":1e-5,"vds":null}
 

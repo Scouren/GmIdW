@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). 0.2.0 is the first tagged release; the
 history before it is listed by date under it, newest first.
 
+## [0.3.0] - 2026-12-01
+
+### Added
+- `gmid.point {device, by, at, l, id, vds}`: one tool for every sizing question, up to 64 rows over
+  targets (gm/Id, Id/W, gm/W, or W for a current) and lengths, with gm_id, jd, gm_w, w, gm, gds, vgs,
+  vdsat, fT, gm·ro and Cgg/W. A row outside the table says `extrapolated` and why, with no values;
+  `range` gives what the table answers and `l_grid` the characterized lengths. `Library.points`.
+- Vdsat: `characterize` records the model's own Vdsat (`vdsat`, PSP103 `vdss`); `Lut.vdsat` and
+  `Lut.vdsat_at`. Such a table is `.glut` version 3, which GmIdW before 0.3.0 does not read; a table
+  without Vdsat stays version 2, byte for byte. `Lut.key_range`: what a key answers at an L and VDS.
+
+### Changed
+- `gmid.lookup`, `idw.lookup`, `gmw.lookup` and `gmid.size` are deprecated: their docs name
+  `gmid.point`. They answer exactly as before, and so do all the `gmid.*` expression functions
+  (the 18,423 golden queries, bit for bit).
+- The package version is part of `characterize`'s cache key, so tables are characterized once more.
+
 ## [0.2.1] - 2026-11-29
 
 ### Schemify plugin

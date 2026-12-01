@@ -1,4 +1,4 @@
-"""gm/Id lookup tables: per-width device quantities on an (L, VDS, VGS) grid, the `.glut` v2
+"""gm/Id lookup tables: per-width device quantities on an (L, VDS, VGS) grid, the `.glut`
 binary form, and the one query every sizing call is built on, keyed by gm/Id, Id/W or gm/W.
 
 Port of the Rust `gmid-lut` plugin's `src/lut.rs` (git history); its semantics are the README's
@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 MAGIC = b"GLUT"
-VERSION = 2
+VERSION = 2          # without Vdsat; 3 has a fifth block, Vdsat (V)
 CELLS_MAX = 1 << 22
 AXIS_MAX = 4096
 NAME_MAX = 256
@@ -68,6 +68,7 @@ class Lut:
     gm_w: array            # array('f'), S/m
     gds_w: array           # array('f'), S/m
     cgg_w: array           # array('f'), F/m
+    vdsat: array | None = None   # array('f'), V, as the model reports it; None: not recorded
 
     # ------------------------------------------------------------------ invariants
 
@@ -96,36 +97,40 @@ class Lut:
         n = self.cells()
         if n > CELLS_MAX:
             raise ValueError("too many cells")
-        for block in (self.id_w, self.gm_w, self.gds_w, self.cgg_w):
+        for block in self._blocks():
             if len(block) != n or not all(map(math.isfinite, block)):
                 raise ValueError("data block has the wrong length or a non-finite value")
 
+    def _blocks(self) -> list:
+        return [self.id_w, self.gm_w, self.gds_w, self.cgg_w] + (
+            [] if self.vdsat is None else [self.vdsat])
+
     @classmethod
     def from_arrays(cls, name, polarity, vdd, vds_nom, provenance, l, vds, vgs,
-                    id_w, gm_w, gds_w, cgg_w) -> Lut:
+                    id_w, gm_w, gds_w, cgg_w, vdsat=None) -> Lut:
         """Build from any sequences (converted to array('d') / array('f')) and check()."""
         d, f = (lambda a: array("d", a)), (lambda a: array("f", a))
         lut = cls(name, polarity, float(vdd), float(vds_nom), provenance, d(l), d(vds), d(vgs),
-                  f(id_w), f(gm_w), f(gds_w), f(cgg_w))
+                  f(id_w), f(gm_w), f(gds_w), f(cgg_w), None if vdsat is None else f(vdsat))
         lut.check()
         return lut
 
     # ------------------------------------------------------------------ file format
 
     def to_bytes(self) -> bytes:
-        """The `.glut` v2 encoding, byte-identical to Rust `encode`."""
+        """The `.glut` encoding: v2, byte-identical to Rust `encode`, or v3 with Vdsat."""
         self.check()
+        version = VERSION if self.vdsat is None else VERSION + 1
         name, prov = self.name.encode(), self.provenance.encode()
-        out = [MAGIC, struct.pack("<IBdd", VERSION, self.polarity == "p", self.vdd, self.vds_nom),
+        out = [MAGIC, struct.pack("<IBdd", version, self.polarity == "p", self.vdd, self.vds_nom),
                struct.pack("<H", len(name)), name, struct.pack("<H", len(prov)), prov,
                struct.pack("<HHH", len(self.l), len(self.vds), len(self.vgs))]
-        out += [_le_bytes(a) for a in (self.l, self.vds, self.vgs,
-                                       self.id_w, self.gm_w, self.gds_w, self.cgg_w)]
+        out += [_le_bytes(a) for a in (self.l, self.vds, self.vgs, *self._blocks())]
         return b"".join(out)
 
     @classmethod
     def from_bytes(cls, b: bytes) -> Lut:
-        """Parse `.glut` v2 bytes; raises only ValueError, sizes checked before allocating."""
+        """Parse `.glut` v2 or v3 bytes; raises only ValueError, sizes checked before allocating."""
         b = bytes(b)
         at = 0
 
@@ -147,7 +152,8 @@ class Lut:
 
         if take(4) != MAGIC:
             raise ValueError("not a .glut file (bad magic)")
-        if struct.unpack("<I", take(4))[0] != VERSION:
+        version = struct.unpack("<I", take(4))[0]
+        if version not in (VERSION, VERSION + 1):
             raise ValueError("unsupported .glut version")
         pol = take(1)[0]
         if pol > 1:
@@ -160,10 +166,11 @@ class Lut:
         n = nl * nd * ng
         if n > CELLS_MAX:
             raise ValueError("too many cells")
-        if len(b) - at != 8 * (nl + nd + ng) + 16 * n:
+        nb = 4 + (version - VERSION)
+        if len(b) - at != 8 * (nl + nd + ng) + 4 * nb * n:
             raise ValueError("size does not match the declared axes (truncated or trailing bytes)")
         l, vds, vgs = (_from_le("d", take(8 * k)) for k in (nl, nd, ng))
-        blocks = [_from_le("f", take(4 * n)) for _ in range(4)]
+        blocks = [_from_le("f", take(4 * n)) for _ in range(nb)]
         lut = cls(name, "p" if pol else "n", vdd, vds_nom, prov, l, vds, vgs, *blocks)
         lut.check()
         return lut
@@ -194,14 +201,10 @@ class Lut:
         key, x = keys[0]
         if not (math.isfinite(x) and x > 0.0):
             raise Miss(key)
-        if not (math.isfinite(l) and l > 0.0):
+        if not (math.isfinite(l) and l > 0.0):   # before the VDS check, as ever
             raise Miss("l")
         d = self._vds_bracket(self.vds_nom if vds is None else vds)
-        first, last = self.l[0], self.l[-1]
-        if l < first * (1.0 - 1e-9) or l > last * (1.0 + 1e-9):
-            raise Miss("l")
-        l = min(max(l, first), last)
-        i1 = bisect_left(self.l, l)
+        l, rows = self._l_rows(l)
         row = {"gm_id": self._row_gm_id, "jd": self._row_jd, "gm_w": self._row_gm_w}[key]
 
         # Off the grid an Id/W or gm/W key is carried to each row as x*l/l_row: at fixed gm/Id
@@ -209,15 +212,12 @@ class Lut:
         def at_row(li, scaled):
             return row(li, x * l / self.l[li] if scaled else x, d)
 
-        if i1 == 0 or 1.0 - l / self.l[i1] < 1e-9:
-            p = at_row(i1, False)
-        elif l / self.l[i1 - 1] - 1.0 < 1e-9:
-            p = at_row(i1 - 1, False)
+        if len(rows) == 1:
+            p = at_row(rows[0][0], False)
         else:
-            i0 = i1 - 1
+            (i0, _), (i1, t) = rows
             scaled = key != "gm_id"
             p0, p1 = at_row(i0, scaled), at_row(i1, scaled)
-            t = math.log(l / self.l[i0]) / math.log(self.l[i1] / self.l[i0])
             p = Point(_lerp(p0.vgs, p1.vgs, t), *(_geo(a, b, t) for a, b in zip(p0[1:], p1[1:])))
         return p._replace(**{key: x})
 
@@ -252,20 +252,81 @@ class Lut:
         to the row's highest value above cutoff; (0, 0) when the row has no usable branch."""
         if not 0 <= li < len(self.l):
             raise IndexError("L row out of range")
-        d = self._vds_bracket(self.vds_nom)
-        ng = len(self.vgs)
-        low = _gm_id_of(self._q(li, d, ng - 1))
-        if low <= 0.0:
-            return (0.0, 0.0)
-        peak = low
-        for g in range(ng - 2, -1, -1):
-            v = _gm_id_of(self._q(li, d, g))
-            if v <= 0.0:
-                break
-            peak = max(peak, v)
-        return (low, peak)
+        return self._row_range("gm_id", li, self._vds_bracket(self.vds_nom)) or (0.0, 0.0)
+
+    def key_range(self, key: str, *, l: float, vds=None) -> tuple[float, float] | None:
+        """The interval of `key` ("gm_id", "jd", "gm_w") that `at()` answers at `l` and `vds`, to
+        rounding at its ends; None when it answers nothing there. Miss("l" | "vds") off the axes."""
+        d = self._vds_bracket(self.vds_nom if vds is None else vds)
+        out = None
+        l, rows = self._l_rows(l)
+        for li, _ in rows:
+            r = self._row_range(key, li, d)
+            if r is None:
+                return None
+            # `point` carries an Id/W or gm/W key to row `li` as x*l/l_row between grid lengths.
+            k = 1.0 if key == "gm_id" or len(rows) == 1 else self.l[li] / l
+            r = (r[0] * k, r[1] * k)
+            out = r if out is None else (max(out[0], r[0]), min(out[1], r[1]))
+        return out if out is not None and out[0] <= out[1] else None
+
+    def vdsat_at(self, vgs: float, *, l: float, vds=None) -> float | None:
+        """The model's own Vdsat (V) at a bias: linear in VGS and VDS, in log L between rows. None
+        when the table has none (made before 0.3.0, or a model that reports none)."""
+        if self.vdsat is None:
+            return None
+        d0, d1, td = self._vds_bracket(self.vds_nom if vds is None else vds)
+        nd, ng = len(self.vds), len(self.vgs)
+        g1 = min(max(bisect_left(self.vgs, vgs), 1), ng - 1)
+        tg = (vgs - self.vgs[g1 - 1]) / (self.vgs[g1] - self.vgs[g1 - 1])
+        v = self.vdsat
+        total = 0.0
+        for li, weight in self._l_rows(l)[1]:
+            a, b = ((li * nd + d) * ng + g1 for d in (d0, d1))
+            total += weight * _lerp(_lerp(v[a - 1], v[a], tg), _lerp(v[b - 1], v[b], tg), td)
+        return total
 
     # ------------------------------------------------------------------ internals
+
+    def _l_rows(self, l):
+        """(l clamped into the axis, [(row, weight)]): one row on the grid, else the two that
+        bracket `l`, weighted in log L; Miss("l") off the axis."""
+        first, last = self.l[0], self.l[-1]
+        if not math.isfinite(l) or l < first * (1.0 - 1e-9) or l > last * (1.0 + 1e-9):
+            raise Miss("l")
+        l = min(max(l, first), last)
+        i1 = bisect_left(self.l, l)
+        if i1 == 0 or 1.0 - l / self.l[i1] < 1e-9:
+            return l, [(i1, 1.0)]
+        i0 = i1 - 1
+        if l / self.l[i0] - 1.0 < 1e-9:
+            return l, [(i0, 1.0)]
+        t = math.log(l / self.l[i0]) / math.log(self.l[i1] / self.l[i0])
+        return l, [(i0, 1.0 - t), (i1, t)]
+
+    def _row_range(self, key, li, d):
+        """The interval of `key` that `_row_<key>` answers at L row `li`; None for an empty one."""
+        ng = len(self.vgs)
+        col = {"jd": 0, "gm_w": 1}.get(key)
+        rows = [self._q(li, d, g) for g in range(ng)]
+        top = ng - 1
+        if _gm_id_of(rows[top]) <= 0.0:
+            return None
+        if key == "gm_w":                       # the rising branch ends at the peak
+            first = top
+            while first > 0 and _gm_id_of(rows[first - 1]) > 0.0:
+                first -= 1
+            top = max(range(first, ng), key=lambda g: (rows[g][1], -g))
+            if top == 0:
+                return None
+        value = _gm_id_of if col is None else lambda q: q[col]
+        lo = hi = value(rows[top])
+        for g in range(top - 1, -1, -1):
+            if _gm_id_of(rows[g]) <= 0.0 or (col is not None and rows[g][col] >= rows[g + 1][col]):
+                break
+            v = value(rows[g])
+            lo, hi = (lo, max(hi, v)) if col is None else (v, hi)
+        return (lo, hi)
 
     def _vds_bracket(self, vds):
         """(d0, d1, t): the VDS rows bracketing `vds` and the blend factor."""
