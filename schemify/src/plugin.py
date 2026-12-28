@@ -1,7 +1,7 @@
 """GmIdW as a Schemify plugin: a process plugin (one JSON object per line on stdin and stdout)
 that hands the handshake, function calls and tool calls to `gmidw.Library`, which holds all the
 logic. Schemify holds none: it starts this file, calls `gmid.*` functions in expressions and
-runs the tools of `tools.records` (`gmid.point`, `gmid.characterize` and the older lookups).
+runs the tools of `config/tools.lua` (`gmid.point`, `gmid.characterize` and the older lookups).
 
     {"abi":1,"root":...,"op_dir":...}                        <- Schemify, once
     {"abi":1,"prefix":"gmid","functions":[...],"tools":[...]} -> the handshake
@@ -18,7 +18,7 @@ try:
 except ImportError:                       # a checkout: python/ is the package
     import importlib.util
     import pathlib
-    _root = pathlib.Path(__file__).resolve().parent.parent / "python"
+    _root = pathlib.Path(__file__).resolve().parent.parent.parent / "python"
     _spec = importlib.util.spec_from_file_location(
         "gmidw", _root / "__init__.py", submodule_search_locations=[str(_root)])
     gmidw = importlib.util.module_from_spec(_spec)

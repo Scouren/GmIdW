@@ -1,7 +1,7 @@
-"""schemify/plugin.py as Schemify runs it: a child process on stdin and stdout. The handshake,
+"""schemify/src/plugin.py as Schemify runs it: a child process on stdin and stdout. The handshake,
 a function with its errors, the three lookups and the size tool, a long tool's reload flag, and
-the kit files a failed characterization reports. The package ships `schemify.project` and
-`tools.records`: they must agree with the plugin."""
+the kit files a failed characterization reports. The package ships `config/plugin.lua`
+and `config/tools.lua`: they must agree with the plugin."""
 import _src  # noqa: F401
 import json
 import os
@@ -21,7 +21,7 @@ PKG = Path(__file__).resolve().parent.parent / "schemify"
 class Child:
     def __init__(self, root, pypath=""):
         env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": pypath}
-        self.p = subprocess.Popen([sys.executable, str(PKG / "plugin.py")], stdin=subprocess.PIPE,
+        self.p = subprocess.Popen([sys.executable, str(PKG / "src/plugin.py")], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, env=env, cwd=root)
         self.n = 0
         self.say({"abi": 1, "root": root, "op_dir": root})
@@ -58,17 +58,16 @@ class PluginCase(unittest.TestCase):
         h = self.child.hello
         self.assertEqual((h["abi"], h["prefix"]), (1, "gmid"))
         self.assertEqual(len(h["functions"]), 45)
-        manifest = (PKG / "schemify.project").read_text()
-        self.assertIn("path pyshim.wasm", manifest)
-        self.assertIn("child python3 plugin.py", manifest)
-        self.assertIn("prefix gmid", manifest)
-        self.assertIn("skill skill.md", manifest)
-        self.assertLessEqual(len((PKG / "skill.md").read_bytes()), 1024)  # Schemify's cap
-        rows = re.findall(r"^tool (\S+)", (PKG / "tools.records").read_text(), re.M)
+        manifest = (PKG / "config/plugin.lua").read_text()
+        self.assertIn('module = "pyshim.wasm"', manifest)
+        self.assertIn('child = { "python3", "src/plugin.py" }', manifest)
+        self.assertIn('prefix = "gmid"', manifest)
+        self.assertLessEqual(len((PKG / "config/skill.md").read_bytes()), 1024)  # Schemify's cap
+        tools = (PKG / "config/tools.lua").read_text()
+        rows = re.findall(r'^    name = "([^"]+)"', tools, re.M)
         self.assertEqual(sorted(rows), sorted(h["tools"]))
         self.assertEqual(sorted(h["tools"]), ["gmid.characterize", "gmid.lookup", "gmid.point",
                                                "gmid.size", "gmw.lookup", "idw.lookup"])
-        self.assertNotIn("  ui ", (PKG / "tools.records").read_text())   # Schemify 0.1 refuses it
 
     def test_functions(self):
         w = self.child.ask(fn="w", args=["nfet_01v8", 15, 5e-7, 1e-5])

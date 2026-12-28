@@ -1,0 +1,150 @@
+---@meta schemify
+-- What a Lua language server (LuaLS) needs to complete and check a project's schemify.lua and the
+-- files of a Schemify plugin.
+-- A `.luarc.json` with this folder in `workspace.library` turns it on; this repository's own does.
+-- Nothing runs this file: `src/entity/config/sheet.lua` reads the tables and refuses a key it
+-- does not know.
+
+-- A project's `schemify.lua`, at its top: `return { ... }`. All of it may be left out. The app edits
+-- the rows of `libs` and `set` itself when a kit is installed or picked, and keeps the rest as it is.
+---@class (exact) schemify.Project
+---@field root? string The folder of its cells, from the project's; `.` without it.
+---@field init? string A config file the project brings; the person is asked before it runs.
+---@field place? string[][] Where new cells go: `{ "tb_*", "benches" }`, a name's pattern and a folder.
+---@field libs? schemify.Lib[] The libraries it uses, besides its own cells.
+---@field set? table<string, string|number|boolean> What `${NAME}` stands for in its files.
+
+-- One library, from one place: `path`, or `git` with `rev`, or `url` with `sha256`. The library
+-- called `tech` is the kit's `map`.
+---@class (exact) schemify.Lib
+---@field name string
+---@field path? string A folder, from the project's.
+---@field git? string A repository's address.
+---@field rev? string Its commit, tag or branch.
+---@field url? string An archive's address.
+---@field sha256? string Of that archive.
+---@field map? string The kit's tech map.
+---@field subdir? string The folder of the cells in it.
+
+-- A plugin is a folder:
+--   config/plugin.lua    what it is and may do (required)       schemify.Plugin
+--   config/programs.lua  the programs it offers                 schemify.Program[]
+--   config/tools.lua     the tools its child answers            schemify.Tool[]
+--   config/tab.lua       its page in the marketplace            schemify.TabRow[]
+--   config/theme.lua     the look of a theme                    schemify.UiRow[]
+--   config/skill.md      what the agent is told of it (1 KiB)
+--   src/  tools/  tests/  README.md  CHANGELOG.md  icon.png
+-- Each Lua file is `return { ... }`. It runs without files, programs or network.
+
+---@class (exact) schemify.Plugin
+---@field name string Letters, digits, `_`, `.` and `-`.
+---@field module? string Its WebAssembly module, from the plugin's folder. `pyshim.wasm` is the app's own, for a plugin that is only a child process.
+---@field prefix? string In front of its functions' and tools' names. A child needs one.
+---@field version? string Where CHANGELOG.md does not say it.
+---@field tab? string The title of its marketplace page (config/tab.lua).
+---@field child? string[] A program that answers over stdin and stdout, and its arguments: `{ "python3", "src/plugin.py" }`.
+---@field python? string A folder of Python packages for the project's scripts.
+---@field grants? schemify.Grant[] What it asks for; the person sees each before it is installed.
+---@field theme? "dark"|"light" It is a theme, made for this canvas: config/theme.lua, and nothing else.
+
+---@alias schemify.Grant
+---| "read_project" # Read the open project's files
+---| "write_project" # Write them
+---| "network" # Reach the network
+---| "clipboard" # Read and write the clipboard
+---| string # `spawn:<program>` starts it; `read:<NAME>` reads an environment variable
+
+---@class (exact) schemify.Program
+---@field id string Its name in commands and rows. Names of programs the app ships are taken.
+---@field title string
+---@field group "simulator"|"compiler"|"layout"|"signoff"
+---@field summary? string One line.
+---@field about? string A paragraph.
+---@field publisher? string
+---@field license? string
+---@field color? string Six hex digits.
+---@field chips? string[]
+---@field analyses? string[] What it can run: op, dc, ac, tran, noise, hb.
+---@field home? string Its web page.
+---@field release? string The version `get` installs.
+---@field program string The file that runs, as on PATH.
+---@field also? string[] Other names of that file.
+---@field probe? string The flag that prints its version.
+---@field here? string Why it runs on this computer only.
+---@field bring? string Why the app does not install it.
+---@field note? string
+---@field get? schemify.Way[] One row per system that says how it gets there.
+---@field grammar? string A simulator's dialect: ngspice, xyce, hspice, spectre, vacask, ltspice, or a `.spgrammar` of the plugin.
+---@field args? string[] `{netlist}` and `{raw}` stand for the files of a run.
+---@field raw? string[] The raw files it writes.
+---@field raw_format? "spice3"|"hspice-ascii"
+---@field op_vector? string An operating point's vector: `@{dev}[{param}]`.
+---@field seed? string The line that sets a seed: `.option seed={n}`.
+---@field veriloga? "none"|"osdi"|"hdl" How it takes Verilog-A.
+---@field verilog? "none"|"d_cosim"
+---@field features? string[]
+---@field keeps_names? boolean It keeps the case of names.
+---@field remote? boolean It can run on a host over ssh.
+---@field post? string Lines added to its netlist.
+
+---@class (exact) schemify.Way
+---@field [1] "archive"|"file"|"build"|"conda"|"pip"|"page" An archive or one file of the maker, a build of its source, an environment from a lock file, or the page to get it from.
+---@field os "linux"|"macos"|"windows"
+---@field arch? "x86_64"|"aarch64"|"any" Without it, every one that has no row of its own.
+---@field url? string https only.
+---@field sha256? string Of the file at `url`.
+---@field bytes? integer Its size.
+---@field bin? string The folder of its programs inside an archive.
+---@field script? string The build script or lock file, from the plugin's folder.
+---@field needs? string[] Programs a build needs on PATH.
+---@field with? string[] More programs of a conda environment to put on PATH.
+
+---@class (exact) schemify.Tool
+---@field name string `<prefix>.<word>`.
+---@field group string Where the agent's tool list has it: netlist, layout, sim, files.
+---@field effect "read"|"writes"|"spawn"|"network"|string What a call does: how it is asked for.
+---@field runs? string|string[] Who answers: `plugin` (its child) without it.
+---@field provides? string The part of the app it stands in for: `layout.check`, `draw`.
+---@field long? boolean A call may take minutes: it runs as a job.
+---@field tier? string
+---@field admit? string|string[]
+---@field ui? { verb?: string[], target?: string, sum?: string, show?: string|string[] } How a call is shown.
+---@field fields? schemify.Field[] At most 8.
+---@field doc string What it does, for the agent.
+---@field example string One call's arguments, as JSON.
+
+-- `{ "layout", "str", required = true, "Project-relative GDS." }`: a name, a type, what it is.
+---@class (exact) schemify.Field
+---@field [1] string Its name.
+---@field [2] "str"|"int"|"num"|"str_list"|"obj"|string The type; the text, with `one_of`.
+---@field [3]? string What it is.
+---@field one_of? string[] The words it takes, in place of a type.
+---@field min? integer Of an `int`, with `max`.
+---@field max? integer
+---@field required? boolean
+
+-- What the command line does: a row of the app's own list (src/entity/toolcenter/tools.lua) only.
+---@class (exact) schemify.Verb
+---@field verb string
+---@field group string
+---@field doc string
+---@field argv? string
+---@field same? string The tool that does the same.
+
+-- One row of a page: `{ "node", <name>, <kind>, <key> = <value>... }`, `{ "style", <name>, ... }` or
+-- `{ "slot", <name>, "program", <id> }`, which the app fills.
+---@class schemify.TabRow
+---@field [1] "node"|"style"|"slot"
+---@field [2] string Its name, of this page only.
+---@field [integer] string
+---@field [string] string|integer|string[]
+
+-- One row of the window or of a theme, as a page's, and also `{ "color", <name>, "4f8fc9" }`, which a
+-- style names as `"@<name>"`, and `{ "key", "Ctrl+S", <command> }`. A theme restyles: `{ "style",
+-- <class>, fg = "@wire", pad_y = 3 }`. The style and node names are those of
+-- `builtin/default-ui/ui.lua`.
+---@class schemify.UiRow
+---@field [1] "style"|"color"|"node"|"set"|"remove"|"key"|"pane"
+---@field [2] string
+---@field [integer] string
+---@field [string] string|integer|string[]

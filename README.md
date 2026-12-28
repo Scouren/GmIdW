@@ -337,8 +337,8 @@ MIT, see [LICENSE](LICENSE).
 
 ## Schemify plugin
 
-`schemify/` is a Schemify plugin package: Schemify starts `plugin.py` as a child process and
-talks to it in lines of JSON; `gmidw.Library` answers. A project lists its devices in
+`schemify/` is a Schemify plugin package: `config/` describes it in Lua, and Schemify starts
+`src/plugin.py` as a child process and talks to it in lines of JSON; `gmidw.Library` answers. A project lists its devices in
 `gmid.chars` (`device <name>`, `lut <file>`, and for `characterize` `pdk <kit>` and `cell <key>`).
 The tools are `gmid.point` (below) and `gmid.characterize`; `gmid.lookup`, `idw.lookup`,
 `gmw.lookup` and `gmid.size` are its deprecated single-row forms and still answer. Expressions call

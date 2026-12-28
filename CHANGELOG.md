@@ -4,6 +4,13 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). 0.2.0 is the first tagged release; the
 history before it is listed by date under it, newest first.
 
+## [Unreleased]
+
+### Changed
+- The Schemify plugin in `schemify/` is described in Lua: `config/plugin.lua` and `config/tools.lua` in
+  place of `schemify.project` and `tools.records`, with `config/skill.md` and `src/plugin.py`. It needs
+  the Schemify after 1.0.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added
