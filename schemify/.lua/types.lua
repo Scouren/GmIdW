@@ -45,6 +45,7 @@
 ---@field child? string[] A program that answers over stdin and stdout, and its arguments: `{ "python3", "src/plugin.py" }`.
 ---@field python? string A folder of Python packages for the project's scripts.
 ---@field grants? schemify.Grant[] What it asks for; the person sees each before it is installed.
+---@field fuel? integer What one event or call of its module may cost, in instructions; 100000000 without it.
 ---@field theme? "dark"|"light" It is a theme, made for this canvas: config/theme.lua, and nothing else.
 
 ---@alias schemify.Grant
