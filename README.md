@@ -16,8 +16,8 @@ nfet.w(gm_id=15, l=0.5e-6, id=10e-6)        # 3.8814e-06 m
 
 The package is pure Python, standard library only, and needs Python 3.10 or newer. It reads
 and writes tables, and it reads the SPICE raw files that ngspice, Xyce, ESPice and VACASK
-write. With SpiceRack and ngspice it can also characterize a PDK's devices itself; see [Making a table](#making-a-table).
-[SpiceRack](https://github.com/Scouren/SPRack) finds a PDK's model files for the sweep.
+write. With SPRack and ngspice it can also characterize a PDK's devices itself; see [Making a table](#making-a-table).
+[SPRack](https://github.com/Scouren/SPRack) finds a PDK's model files for the sweep.
 
 ## Install
 
@@ -123,11 +123,11 @@ A table holds the per-width Id, gm, gds and Cgg of one device on an (L, VDS, VGS
 `gmidw.build.build` makes one from the per-instance values a simulator reports, and
 `gmidw.raw.read` reads those values from a SPICE raw file.
 
-### With SpiceRack and ngspice
+### With SPRack and ngspice
 
 [`examples/characterize_sky130.py`](examples/characterize_sky130.py) characterizes sky130's
 nfet_01v8 end to end:
-- SpiceRack finds the model library and corner.
+- SPRack finds the model library and corner.
 - ngspice sweeps VGS inside VDS for one instance per length and writes the four
   operating-point quantities to a raw file.
 - GmIdW builds the table.
@@ -165,7 +165,7 @@ directly. Either way, `save()` writes the table and `Lut.load()` reads it back.
 
 ### Characterizing a PDK: `characterize`
 
-`gmidw.characterize` does the SpiceRack flow above for any MOSFET of a PDK. `sim=` is passed to
+`gmidw.characterize` does the SPRack flow above for any MOSFET of a PDK. `sim=` is passed to
 SPRack as the dialect: SPRack writes the deck (`Circuit.job`), runs it (`sprack.run`), names the
 saved vectors (`sprack.vector_name`) and its version line goes into the cache key
 (`sprack.tool_version`); GmIdW reads the raw file with `gmidw.raw`. GmIdW holds no list of
@@ -239,7 +239,7 @@ for dev, lut in gmidw.characterize_iter(pdk, mos):  # one at a time, as each fin
 
 ### FinFETs: ASAP7
 
-ASAP7's BSIM-CMG needs an OSDI module that ngspice loads (`pre_osdi`); SpiceRack's manifest
+ASAP7's BSIM-CMG needs an OSDI module that ngspice loads (`pre_osdi`); SPRack's manifest
 takes it from `$BSIMCMG_OSDI` (built from the flake: `nix build .#bsimcmg-osdi`), and the kit
 from `$ASAP7_ROOT`.
 
